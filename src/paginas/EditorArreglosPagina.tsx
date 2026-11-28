@@ -5,6 +5,7 @@ import { DistribucionActividadRemota } from './DistribucionActividadRemota';
 import { useAutenticacion } from '../contextos/AutenticacionContexto';
 import { generarAsientosAuditorio, generarAsientosSala14, generarEstacionesLaboratorio } from '../datos/datosIniciales';
 import React, { useState } from 'react';
+import { nombreEstado } from '../componentes/asientos/leyendaMapa';
 import {
   CheckCircle,
   Copy,
@@ -345,7 +346,7 @@ const EditorArreglosLocal: React.FC<PropiedadesEditorArreglos> = ({
                 : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
             }`}
           >
-            Asistente General
+            {nombreEstado('disponible')}
           </button>
 
           <button
@@ -357,7 +358,7 @@ const EditorArreglosLocal: React.FC<PropiedadesEditorArreglos> = ({
                 : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
             }`}
           >
-            ★ Asignar VIP
+            {nombreEstado('vip')}
           </button>
 
           <button
@@ -369,7 +370,7 @@ const EditorArreglosLocal: React.FC<PropiedadesEditorArreglos> = ({
                 : 'bg-indigo-100 text-indigo-900 hover:bg-indigo-200'
             }`}
           >
-            Comité Organizador
+            {nombreEstado('organizador')}
           </button>
 
           <button
@@ -381,7 +382,7 @@ const EditorArreglosLocal: React.FC<PropiedadesEditorArreglos> = ({
                 : 'bg-purple-100 text-purple-900 hover:bg-purple-200'
             }`}
           >
-            Personal de acceso
+            {nombreEstado('staff')}
           </button>
 
           <button
@@ -492,7 +493,7 @@ const EditorArreglosLocal: React.FC<PropiedadesEditorArreglos> = ({
               <div className="py-2 flex items-center justify-between">
                 <span className="flex items-center gap-2 text-neutral-600">
                   <span className="w-2.5 h-2.5 rounded-sm bg-indigo-600" />
-                  Comité Organizador
+                  {nombreEstado('organizador')}
                 </span>
                 <span className="font-mono font-bold text-indigo-700">
                   {arregloActivo.asientosOrganizador}
@@ -543,7 +544,7 @@ const EditorArreglosLocal: React.FC<PropiedadesEditorArreglos> = ({
                 onClick={() => asignarFilaCompleta('B', 'organizador')}
                 className="w-full py-1.5 px-3 bg-white border border-neutral-200 hover:border-indigo-300 text-indigo-900 rounded-lg text-left text-sm font-semibold transition-colors cursor-pointer flex items-center justify-between"
               >
-                <span>Fila B → Comité Organizador</span>
+                <span>Fila B → {nombreEstado('organizador')}</span>
                 <Users className="w-3.5 h-3.5 text-indigo-600" />
               </button>
 

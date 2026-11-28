@@ -85,7 +85,7 @@ test("la selección no cambia la escala del mapa", () => {
   );
   const escala = (html: string) => html.match(/data-escala-mapa="([^"]+)"/)?.[1];
   assert.equal(escala(conSeleccion), escala(sinSeleccion));
-  assert.match(conSeleccion, /title="B5 — Tu lugar seleccionado"/);
+  assert.match(conSeleccion, /title="B5 — Tu selección"/);
 });
 
 test("el editor remoto deshabilita lugares protegidos y conserva los lugares editables", () => {
@@ -96,7 +96,7 @@ test("el editor remoto deshabilita lugares protegidos y conserva los lugares edi
     motivosNoEditables: new Map([["B-5", "Tiene un apartado o una reserva"]]),
   }));
   const ocupado = html.match(/<button\b[^>]*title="B5 — Tiene un apartado o una reserva"[^>]*>/)?.[0];
-  const libre = html.match(/<button\b[^>]*title="B6 — Asistente General"[^>]*>/)?.[0];
+  const libre = html.match(/<button\b[^>]*title="B6 — Disponible"[^>]*>/)?.[0];
   assert.ok(ocupado?.includes('disabled=""'));
   assert.ok(libre && !libre.includes('disabled=""'));
 });
@@ -118,7 +118,7 @@ test("los códigos globales del catálogo quedan en los tres bloques del auditor
   for (const [nombre, cantidad] of [["Bloque Lateral Izq.", 62], ["Bloque Central", 118], ["Bloque Lateral Der.", 62]]) {
     assert.ok(html.includes(`<span>${nombre}</span><span class="text-[#7a132b] font-black">${cantidad}</span>`));
   }
-  assert.match(html, /title="A-1001 — Asistente General"/);
+  assert.match(html, /title="A-1001 — Disponible"/);
   assert.deepEqual(numerarLugaresFisicos([{ fila: "A" }, { fila: "B" }], true), [1, 2]);
 });
 

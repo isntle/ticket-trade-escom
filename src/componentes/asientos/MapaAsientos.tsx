@@ -27,6 +27,7 @@ import {
   zoomEfectivo,
   zoomMinimo
 } from '../../utilidades/zoomMapa';
+import { LeyendaMapa, coloresEstado, estadosLeyenda, nombreEstado } from './leyendaMapa';
 
 // En el servidor (pruebas SSR) no hay diseño que medir.
 const useEfectoDiseno = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -211,7 +212,7 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
   };
 
   const claseControl =
-    'p-1 hover:bg-neutral-100 rounded text-neutral-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a132b]';
+    'inline-flex items-center justify-center min-w-7 min-h-7 p-1 hover:bg-neutral-100 rounded text-neutral-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a132b]';
 
   const controlesZoom = (
     <>
@@ -263,8 +264,8 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
       return (
         <div
           onClick={() => modo === 'editor' && alSeleccionarAsiento && alSeleccionarAsiento(lugar)}
-          title={`Espacio modular suprimido (${lugar.etiqueta}). Haz clic en el editor para reincorporar.`}
-          className={`${claseTamañoBoton} shrink-0 rounded-md border border-dashed border-neutral-200 bg-neutral-50/40 flex items-center justify-center text-[10px] text-neutral-300 font-mono transition-all ${
+          title={`${lugar.etiqueta} — ${nombreEstado('suprimido')}${modo === 'editor' ? '. Selecciónalo para reincorporarlo.' : ''}`}
+          className={`${claseTamañoBoton} shrink-0 rounded-md border flex items-center justify-center text-[10px] font-mono transition-all ${coloresEstado('suprimido')} ${
             modo === 'editor'
               ? 'hover:border-[#7a132b] hover:bg-neutral-100 hover:text-neutral-600 cursor-pointer'
               : ''
@@ -288,34 +289,29 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
         lugar.categoria === 'staff' ||
         (!permitirVip && lugar.categoria === 'vip');
 
-      let estiloBoton =
-        'bg-white border-neutral-300 text-neutral-800 hover:border-[#7a132b] hover:shadow-2xs cursor-pointer';
-      let textoAyuda = `${lugar.etiqueta} — Libre para reservar`;
+      let estiloBoton = `${coloresEstado('disponible')} hover:border-[#7a132b] hover:shadow-2xs cursor-pointer`;
+      let textoAyuda = `${lugar.etiqueta} — ${nombreEstado('disponible')}`;
 
       if (estaSeleccionado) {
-        estiloBoton =
-          'bg-[#7a132b] border-[#7a132b] text-white font-extrabold shadow-xs scale-105 ring-2 ring-[#7a132b]/25';
-        textoAyuda = `${lugar.etiqueta} — Tu lugar seleccionado`;
+        estiloBoton = `${coloresEstado('seleccion')} font-extrabold shadow-xs scale-105 ring-2 ring-[#7a132b]/25`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('seleccion')}`;
       } else if (lugar.estaBloqueado) {
-        estiloBoton =
-          'bg-neutral-100 border-neutral-200 text-neutral-300 cursor-not-allowed line-through opacity-70';
-        textoAyuda = `${lugar.etiqueta} — Inhabilitado por mantenimiento o logística`;
+        estiloBoton = `${coloresEstado('bloqueado')} cursor-not-allowed line-through`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('bloqueado')} (mantenimiento o logística)`;
       } else if (estaReservado) {
-        estiloBoton =
-          'bg-neutral-200 border-neutral-300 text-neutral-400 cursor-not-allowed opacity-80';
-        textoAyuda = `${lugar.etiqueta} — Ocupado por otro asistente`;
+        estiloBoton = `${coloresEstado('ocupado')} cursor-not-allowed`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('ocupado')} por otra persona`;
       } else if (estaApartado) {
-        estiloBoton =
-          'bg-amber-100 border-amber-300 text-amber-800 animate-pulse cursor-not-allowed';
-        textoAyuda = `${lugar.etiqueta} — En apartado temporal (2 min)`;
+        estiloBoton = `${coloresEstado('apartado')} animate-pulse cursor-not-allowed`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('apartado')}`;
       } else if (lugar.categoria === 'vip') {
-        estiloBoton =
-          permitirVip ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100 hover:border-amber-400 cursor-pointer font-bold' : 'bg-amber-50 border-amber-200 text-amber-700 cursor-not-allowed';
-        textoAyuda = `${lugar.etiqueta} — ${permitirVip ? 'Lugar VIP / Invitado de Honor' : 'Reservado para invitados'}`;
+        estiloBoton = permitirVip
+          ? `${coloresEstado('vip')} hover:bg-amber-200 cursor-pointer font-bold`
+          : `${coloresEstado('vip')} opacity-60 cursor-not-allowed`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('vip')}${permitirVip ? '' : ' (solo invitados)'}`;
       } else if (lugar.categoria === 'organizador' || lugar.categoria === 'staff') {
-        estiloBoton =
-          esAuditorio ? 'bg-neutral-100 border-neutral-300 text-neutral-400 cursor-not-allowed' : 'bg-indigo-50/70 border-indigo-200 text-indigo-300 cursor-not-allowed';
-        textoAyuda = `${lugar.etiqueta} — ${esAuditorio ? 'Reservado para uso interno' : 'Reservado para comité técnico o docente'}`;
+        estiloBoton = `${coloresEstado('interno')} cursor-not-allowed`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('interno')} (no disponible para reserva)`;
       }
 
       if (reservaDeshabilitada && !noDisponible && !estaSeleccionado) {
@@ -351,18 +347,18 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
       const estaReservado = idsAsientosReservados.includes(lugar.id);
       const estaBloqueado = lugar.estaBloqueado;
 
-      let estiloInsignia = 'bg-white border-neutral-300 text-neutral-500';
-      let textoAyuda = `${lugar.etiqueta} — Libre`;
+      let estiloInsignia = `${coloresEstado('disponible')} text-neutral-500`;
+      let textoAyuda = `${lugar.etiqueta} — ${nombreEstado('disponible')}`;
 
       if (tieneIngresoVerificado) {
-        estiloInsignia = 'bg-emerald-600 border-emerald-600 text-white font-bold shadow-2xs';
-        textoAyuda = `${lugar.etiqueta} — Presente en sala`;
+        estiloInsignia = `${coloresEstado('presente')} font-bold shadow-2xs`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('presente')}`;
       } else if (estaReservado) {
-        estiloInsignia = 'bg-sky-100 border-sky-300 text-sky-800 font-semibold';
-        textoAyuda = `${lugar.etiqueta} — Boleto emitido`;
+        estiloInsignia = `${coloresEstado('ocupado')} font-semibold`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('ocupado')} (boleto emitido, aún sin ingreso)`;
       } else if (estaBloqueado) {
-        estiloInsignia = 'bg-neutral-100 border-neutral-200 text-neutral-300 line-through';
-        textoAyuda = `${lugar.etiqueta} — Inhabilitado`;
+        estiloInsignia = `${coloresEstado('bloqueado')} line-through`;
+        textoAyuda = `${lugar.etiqueta} — ${nombreEstado('bloqueado')}`;
       }
 
       return (
@@ -386,28 +382,28 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
 
     // 4. Modo Editor de Arreglos (Organizador y Subdirección)
     const estaOcupadoEnEditor = idsAsientosReservados.includes(lugar.id);
-    let estiloEditor =
-      'bg-white border-neutral-300 text-neutral-700 hover:border-neutral-500 hover:shadow-2xs cursor-pointer';
-    let textoAyuda = `${lugar.etiqueta} — Asistente General`;
+    let estiloEditor = `${coloresEstado('disponible')} hover:border-neutral-500 hover:shadow-2xs cursor-pointer`;
+    let textoAyuda = `${lugar.etiqueta} — ${nombreEstado('disponible')}`;
 
     if (estaOcupadoEnEditor) {
-      estiloEditor = 'bg-sky-100 border-sky-400 text-sky-900 font-bold shadow-2xs ring-1 ring-sky-200';
-      textoAyuda = `${lugar.etiqueta} — Tiene un apartado o una reserva`;
+      // Editor remoto: lugar con apartado o reserva; no se edita y no se confunde con «Bloqueado».
+      estiloEditor = `${coloresEstado('ocupado')} font-bold`;
+      textoAyuda = `${lugar.etiqueta} — ${nombreEstado('ocupado')}`;
     } else if (lugar.estaBloqueado) {
-      estiloEditor = 'bg-neutral-100 border-neutral-300 text-neutral-400 line-through';
-      textoAyuda = `${lugar.etiqueta} — Bloqueada para logística`;
+      estiloEditor = `${coloresEstado('bloqueado')} line-through`;
+      textoAyuda = `${lugar.etiqueta} — ${nombreEstado('bloqueado')}`;
     } else if (lugar.categoria === 'vip') {
-      estiloEditor =
-        'bg-amber-100 border-amber-400 text-amber-900 font-bold shadow-2xs ring-1 ring-amber-300';
-      textoAyuda = `${lugar.etiqueta} — Asignada VIP / Directivo`;
+      estiloEditor = `${coloresEstado('vip')} font-bold shadow-2xs ring-1 ring-amber-300`;
+      textoAyuda = `${lugar.etiqueta} — ${nombreEstado('vip')}`;
     } else if (lugar.categoria === 'organizador') {
-      estiloEditor =
-        esAuditorio ? 'bg-neutral-100 border-neutral-400 text-neutral-700 font-bold' : 'bg-indigo-100 border-indigo-400 text-indigo-900 font-bold shadow-2xs ring-1 ring-indigo-300';
-      textoAyuda = `${lugar.etiqueta} — ${esAuditorio ? 'Reserva interna anterior' : 'Comité Organizador / Docente'}`;
+      // En el auditorio esta categoría solo conserva reservas internas anteriores.
+      estiloEditor = esAuditorio
+        ? `${coloresEstado('interno')} font-bold`
+        : `${coloresEstado('organizador')} font-bold shadow-2xs ring-1 ring-indigo-300`;
+      textoAyuda = `${lugar.etiqueta} — ${esAuditorio ? `${nombreEstado('interno')} (reserva anterior)` : nombreEstado('organizador')}`;
     } else if (lugar.categoria === 'staff') {
-      estiloEditor =
-        'bg-purple-100 border-purple-400 text-purple-900 font-bold shadow-2xs ring-1 ring-purple-300';
-      textoAyuda = `${lugar.etiqueta} — Soporte Técnico / Staff`;
+      estiloEditor = `${coloresEstado('staff')} font-bold shadow-2xs ring-1 ring-purple-300`;
+      textoAyuda = `${lugar.etiqueta} — ${nombreEstado('staff')}`;
     }
 
     const motivoNoEditable = motivosNoEditables?.get(lugar.id);
@@ -426,7 +422,7 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
         )}
 
         {lugar.estaBloqueado && !estaOcupadoEnEditor ? (
-          <Ban className="w-3 h-3 text-red-600" />
+          <Ban className="w-3 h-3 text-neutral-500" aria-hidden="true" />
         ) : (
           <span className="font-bold leading-none">
             {esLaboratorio ? `PC${String(lugar.numero).padStart(2, '0')}` : lugar.numero}
@@ -537,7 +533,7 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
                     ? 'Cambiar a tamaño amplio táctil'
                     : 'Ajustar al ancho de la pantalla'
                 }
-                className="px-2 py-1 rounded text-[9px] font-bold transition-colors flex items-center gap-1 cursor-pointer hover:bg-neutral-100 text-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a132b]"
+                className="min-h-7 px-2 py-1 rounded text-[9px] font-bold transition-colors flex items-center gap-1 cursor-pointer hover:bg-neutral-100 text-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7a132b]"
               >
                 {modoAjuste === 'ajustar' ? (
                   <>
@@ -940,87 +936,20 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
       {/* ========================================================================= */}
       {/* 3. SIMBOLOGÍA VISUAL INSTITUCIONAL SIN PILLS RECARGADAS                  */}
       {/* ========================================================================= */}
-      <div className={`${esAuditorio ? 'mt-8' : 'mt-4'} pt-3.5 border-t border-neutral-200 flex flex-wrap items-center justify-center gap-4 sm:gap-5 text-xs text-neutral-600`}>
-        {modo === 'asistente' && (
-          <>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-neutral-300 bg-white" />
-              <span>Disponible</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-[#7a132b]" />
-              <span className="font-semibold text-neutral-900">Tu selección</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-amber-300 bg-amber-50" />
-              <span>VIP / Especial</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-neutral-200 border border-neutral-300" />
-              <span>Ocupado</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-neutral-100 border border-neutral-200 text-neutral-400 text-center text-[8px] leading-3">
-                ✕
-              </span>
-              <span>Bloqueado</span>
-            </div>
-          </>
-        )}
-
-        {modo === 'editor' && (
-          <>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-neutral-300 bg-white" />
-              <span>{ocultarOrganizador ? 'Asistente (Libre)' : 'Lugar / Estación Libre'}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-amber-400 bg-amber-100" />
-              <span className="font-semibold text-amber-900">★ VIP</span>
-            </div>
-            {!esAuditorio && !ocultarOrganizador && <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-indigo-400 bg-indigo-100" />
-              <span className="font-semibold text-indigo-900">Comité / Docente</span>
-            </div>}
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-purple-400 bg-purple-100" />
-              <span className="font-semibold text-purple-900">Staff Técnico</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-neutral-300 bg-neutral-100 line-through" />
-              <span>{ocultarOrganizador ? 'Bloqueado / Fuera de servicio' : 'Bloqueado'}</span>
-            </div>
-            {(mostrarLeyendaOcupado || idsAsientosReservados.length > 0) && (
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded border border-sky-400 bg-sky-100" />
-                <span className="font-semibold text-sky-900">Ocupado (no editable)</span>
-              </div>
-            )}
-            {esSalaModular && permiteEliminar && (
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded border border-dashed border-neutral-300 bg-neutral-50/50" />
-                <span>Módulo Suprimido</span>
-              </div>
-            )}
-          </>
-        )}
-
-        {modo === 'ocupacion' && (
-          <>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-emerald-600" />
-              <span className="font-semibold text-emerald-900">Presente en Sala</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-sky-300 bg-sky-100" />
-              <span>Boleto Emitido (En camino)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-neutral-300 bg-white" />
-              <span>Libre</span>
-            </div>
-          </>
-        )}
+      <div className={`${esAuditorio ? 'mt-8' : 'mt-4'} pt-3.5 border-t border-neutral-200`}>
+        <LeyendaMapa
+          estados={estadosLeyenda(modo === 'asistente' || modo === 'ocupacion' ? modo : 'editor', {
+            esAuditorio,
+            // «Módulo suprimido» solo donde se pueden retirar módulos (no en el editor remoto).
+            esSalaModular: esSalaModular && permiteEliminar,
+            hayUsoInterno: asientos.some(
+              (a) => !a.estaEliminado && (a.categoria === 'organizador' || (modo === 'asistente' && a.categoria === 'staff'))
+            ),
+            hayBloqueados: asientos.some((a) => !a.estaEliminado && a.estaBloqueado),
+            ocultarOrganizador,
+            mostrarOcupado: modo !== 'asistente' && modo !== 'ocupacion' && (mostrarLeyendaOcupado || idsAsientosReservados.length > 0)
+          })}
+        />
       </div>
     </div>
   );

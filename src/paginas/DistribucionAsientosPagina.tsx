@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { nombreEstado } from '../componentes/asientos/leyendaMapa';
 import {
   Layers,
   CheckCircle,
@@ -378,21 +379,21 @@ const DistribucionAsientosLocal: React.FC<PropiedadesDistribucionAsientos> = ({
           </div>
 
           <div className="bg-white p-3.5 rounded-2xl border border-neutral-200 text-center shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-neutral-400">Asistente General</span>
+            <span className="text-[10px] uppercase font-bold text-neutral-400">{nombreEstado('disponible')}</span>
             <div className="text-xl font-extrabold text-neutral-900 mt-0.5">
               {arregloActivo?.asientosAsistente || 0}
             </div>
           </div>
 
           <div className="bg-white p-3.5 rounded-2xl border border-neutral-200 text-center shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-amber-600">★ VIP Invitados</span>
+            <span className="text-[10px] uppercase font-bold text-amber-600">{nombreEstado('vip')}</span>
             <div className="text-xl font-extrabold text-amber-700 mt-0.5">
               {arregloActivo?.asientosVip || 0}
             </div>
           </div>
 
           <div className="bg-white p-3.5 rounded-2xl border border-neutral-200 text-center shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-indigo-600">Comité / Staff</span>
+            <span className="text-[10px] uppercase font-bold text-indigo-600">{nombreEstado('organizador')} y {nombreEstado('staff')}</span>
             <div className="text-xl font-extrabold text-indigo-700 mt-0.5">
               {(arregloActivo?.asientosOrganizador || 0) + (arregloActivo?.asientosStaff || 0)}
             </div>
@@ -426,7 +427,7 @@ const DistribucionAsientosLocal: React.FC<PropiedadesDistribucionAsientos> = ({
                 : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
             }`}
           >
-            Asistente General
+            {nombreEstado('disponible')}
           </button>
 
           <button
@@ -438,7 +439,7 @@ const DistribucionAsientosLocal: React.FC<PropiedadesDistribucionAsientos> = ({
                 : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
             }`}
           >
-            ★ Asignar VIP
+            {nombreEstado('vip')}
           </button>
 
           {recintoActivo.tipo !== 'auditorio' && <button
@@ -450,7 +451,7 @@ const DistribucionAsientosLocal: React.FC<PropiedadesDistribucionAsientos> = ({
                 : 'bg-indigo-100 text-indigo-900 hover:bg-indigo-200'
             }`}
           >
-            Comité Organizador
+            {nombreEstado('organizador')}
           </button>}
 
           <button
@@ -462,7 +463,7 @@ const DistribucionAsientosLocal: React.FC<PropiedadesDistribucionAsientos> = ({
                 : 'bg-purple-100 text-purple-900 hover:bg-purple-200'
             }`}
           >
-            Staff Técnico
+            {nombreEstado('staff')}
           </button>
 
           <button
