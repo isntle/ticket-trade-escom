@@ -8,6 +8,7 @@ export type DatosBoleto = {
   titular: string;
   correo: string;
   qr: string;
+  codigoManual?: string;
   actividades: Array<{
     nombre: string;
     fecha: string;
@@ -25,7 +26,7 @@ export async function leerBoleto(
 ): Promise<DatosBoleto> {
   const b = (
     await c.query(
-      `SELECT b.id_boleto_evento::text id,b.codigo_qr qr,e.titulo,c.correo,c.correo_confirmado_en,
+      `SELECT b.id_boleto_evento::text id,b.codigo_qr qr,b.codigo_manual "codigoManual",e.titulo,c.correo,c.correo_confirmado_en,
  concat_ws(' ',c.nombres,c.primer_apellido,c.segundo_apellido) titular FROM ticket_trade."BoletoEvento" b
  JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."Cuenta" c USING(id_cuenta)
  WHERE b.id_boleto_evento=$1 AND b.id_cuenta=$2`,
@@ -59,7 +60,7 @@ export async function generarPdfBoleto(b:DatosBoleto){
  page.drawRectangle({x:48,y:base,width:499,height:188,color:papel});
  texto('Tu acceso, en un solo código',64,y-28,15,true,vino);texto('Titular',64,y-51,9,false,gris);
  let ty=y-69;for(const t of partir(b.titular,263,13,true)){texto(t,64,ty,13,true);ty-=17;}
- texto('Pase '+b.id,64,Math.min(ty-5,y-111),10,false,gris);
+ texto('Pase '+b.id+(b.codigoManual?' · Manual: '+b.codigoManual:''),64,Math.min(ty-5,y-111),10,false,gris);
  texto('Presenta el QR en cada actividad.',64,y-146,10);texto('Cada entrada se registra por separado.',64,y-162,10);
  for(let i=base+8;i<base+183;i+=7)page.drawCircle({x:351,y:i,size:0.8,color:rgb(0.72,0.68,0.70)});
  page.drawCircle({x:351,y:base,size:8,color:rgb(1,1,1)});page.drawCircle({x:351,y:base+188,size:8,color:rgb(1,1,1)});

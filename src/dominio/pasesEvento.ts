@@ -4,11 +4,19 @@ export interface PaseEvento {
   idEvento: string;
   idUsuario: string;
   codigoQr: string;
+  codigoManual?: string;
   accesos: BoletoDigital[];
+}
+export function normalizarCodigoBoleto(codigo: string): string {
+  const limpio = codigo.trim();
+  if (/^[A-F0-9]{4}(?:[\s-][A-F0-9]{4}){3}$/i.test(limpio)) {
+    return limpio.replace(/[\s-]+/g, "").toUpperCase();
+  }
+  return limpio;
 }
 const codigoValido = (codigo: string) =>
   /^(?:TT-[A-F0-9]{32}|[A-F0-9]{64}|[A-F0-9]{16}|QR-[A-Z0-9-]+)$/i.test(
-    codigo.trim(),
+    normalizarCodigoBoleto(codigo),
   );
 /** El primer identificador emitido permanece estable aunque se cancele su actividad. */
 export function codigoQrDelEvento(
@@ -46,6 +54,7 @@ export function agruparPasesEvento(boletos: BoletoDigital[]): PaseEvento[] {
     codigoQr:
       codigoQrDelEvento(accesos, accesos[0].idEvento, accesos[0].idUsuario) ||
       accesos[0].codigoQr,
+    codigoManual: accesos.find((a) => Boolean(a.codigoManual?.trim()))?.codigoManual,
     accesos: [...new Set(accesos.map((a) => a.idFechaEvento))]
       .map((id) => {
         const entradas = accesos
@@ -76,8 +85,11 @@ export function accesoDelPase(
   idEvento: string,
   idActividad: string,
 ): BoletoDigital | undefined {
+  const codigoNorm = normalizarCodigoBoleto(codigo).toUpperCase();
   const coincidentes = boletos.filter(
-    (b) => b.codigoQr.toUpperCase() === codigo.trim().toUpperCase(),
+    (b) =>
+      b.codigoQr.toUpperCase() === codigoNorm ||
+      Boolean(b.codigoManual && b.codigoManual.trim().toUpperCase() === codigoNorm),
   );
   if (!coincidentes.length || coincidentes.some((b) => b.idEvento !== idEvento))
     return undefined;

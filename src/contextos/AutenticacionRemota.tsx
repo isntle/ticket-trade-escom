@@ -102,13 +102,16 @@ export function ProveedorAutenticacionRemota({
   useEffect(() => {
     vigente.current = true;
     consultarSesion();
+    const refrescarAhora = () => consultarSesion();
     const detener = suscribirActualizacionVisible(() => {
       if (!lecturasActivas.current && Date.now() - ultimaLectura.current >= 15_000) consultarSesion();
     }, 30_000);
+    window.addEventListener("tt:sesion-remota", refrescarAhora);
     return () => {
       vigente.current = false;
       secuencia.current++;
       detener();
+      window.removeEventListener("tt:sesion-remota", refrescarAhora);
     };
   }, []);
   const operacion = async (ruta: string, datos?: unknown) => {

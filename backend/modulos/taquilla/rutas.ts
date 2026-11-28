@@ -460,7 +460,10 @@ routerTaquilla.post(
   ruta(async (req, res) => {
     const u = res.locals.usuario,
       id = idEntero(req.body?.idActividad),
-      codigo = texto(req.body?.codigo, "el código", 200);
+      codigoBruto = texto(req.body?.codigo, "el código", 200),
+      codigo = /^[A-F0-9]{4}(?:[\s-][A-F0-9]{4}){3}$/i.test(codigoBruto)
+        ? codigoBruto.replace(/[\s-]+/g, "").toUpperCase()
+        : codigoBruto;
     if (req.body.idOperadorEsperado !== undefined && String(u.id) !== req.body.idOperadorEsperado)
       fallo("Vuelve a iniciar sesión con la cuenta que capturó los escaneos.", 401);
     const resultado = await conTransaccion(async (c) => {
@@ -490,7 +493,7 @@ routerTaquilla.post(
         );
       if (
         Date.now() < new Date(a.inicio).getTime() - 30 * 60000 ||
-        Date.now() > new Date(a.fin).getTime()
+        Date.now() >= new Date(a.fin).getTime()
       )
         fallo(
           "El ingreso abre 30 minutos antes y cierra al terminar la actividad.",

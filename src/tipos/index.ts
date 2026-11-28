@@ -488,6 +488,7 @@ export interface BoletoDigital {
   nombreRecinto: string;
   etiquetaAsiento?: string;
   codigoQr: string;
+  codigoManual?: string;
   estado: EstadoBoleto;
   esEspecial?: boolean;
   tipoEspecial?: TipoBoletoEspecial;

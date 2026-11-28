@@ -722,7 +722,12 @@ export const GestionBoletosEspecialesPagina: React.FC<PropiedadesGestionBoletosE
               <p className="text-xs text-neutral-500 mt-1">
                 {ETIQUETAS_TIPO[boletoParaConsultar.tipoEspecial || 'vip']} · {boletoParaConsultar.fechaEvento}
               </p>
-              <p className="font-mono text-[10px] text-neutral-400 mt-3 break-all">
+              {boletoParaConsultar.codigoManual && (
+                <p className="font-mono text-xs font-bold tracking-wider text-[#7a132b] mt-3">
+                  Código manual: {boletoParaConsultar.codigoManual}
+                </p>
+              )}
+              <p className="font-mono text-[10px] text-neutral-400 mt-2 break-all">
                 {boletoParaConsultar.codigoQr}
               </p>
             </div>

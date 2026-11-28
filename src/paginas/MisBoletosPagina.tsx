@@ -311,7 +311,7 @@ export const MisBoletosPagina: React.FC<PropiedadesMisBoletos> = ({ navigate }) 
         <div className="space-y-6">{pasesAnteriores.length>0&&<section aria-label="Boletos anteriores" className="grid gap-6 md:grid-cols-2">{pasesAnteriores.map(pase=>{const accesos=accesosVista(pase.accesos);return <TarjetaBoleto key={pase.idEvento} boleto={{...accesos[0],codigoQr:pase.codigoQr}} accesos={accesos} alAmpliarQr={setBoletoParaQR} alCancelar={abrirCancelacion}/>;})}</section>}<HistorialBoletos reservaciones={filasReservaciones} intenciones={filasIntenciones} listaEspera={filasListaEspera} alRetirarse={retirarseDeLista} /></div>
       )}
 
-      <ModalBoletoQR boleto={boletoParaQR && paseSeleccionado ? {...(paseSeleccionado.accesos.find(pendiente)||paseSeleccionado.accesos[0]),codigoQr:paseSeleccionado.codigoQr}:null} accesos={paseSeleccionado ? accesosVista(paseSeleccionado.accesos) : []} alCerrar={() => setBoletoParaQR(null)} />
+      <ModalBoletoQR boleto={boletoParaQR && paseSeleccionado ? {...(paseSeleccionado.accesos.find(pendiente)||paseSeleccionado.accesos[0]),codigoQr:paseSeleccionado.codigoQr,codigoManual:paseSeleccionado.codigoManual}:null} accesos={paseSeleccionado ? accesosVista(paseSeleccionado.accesos) : []} alCerrar={() => setBoletoParaQR(null)} />
       <ModalCancelarReservacion boleto={boletoACancelar} alConservar={() => setBoletoACancelar(null)} alConfirmar={confirmarCancelacion} />
       <ModalListaEspera
         estaAbierto={participacionParaRetirar !== null}

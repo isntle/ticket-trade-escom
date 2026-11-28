@@ -73,14 +73,35 @@ export const ModalBoletoQR: React.FC<PropiedadesModalBoletoQR> = ({
                 title="Código QR del evento"
               />
             </div>
-            <div className="rounded-xl bg-neutral-50 p-3">
-              <p className="text-xs font-semibold text-neutral-500">
-                Identificador para captura manual
-              </p>
-              <p className="mt-1 break-all font-mono text-xs font-bold text-[#7a132b]">
-                {boleto.codigoQr}
-              </p>
-            </div>
+            {boleto.codigoManual ? (
+              <div className="space-y-2 rounded-xl bg-neutral-50 p-3">
+                <div>
+                  <p className="text-xs font-semibold text-neutral-500">
+                    Código para captura manual (16 caracteres)
+                  </p>
+                  <p className="mt-1 break-all font-mono text-sm font-bold tracking-wider text-[#7a132b]">
+                    {boleto.codigoManual}
+                  </p>
+                </div>
+                <div className="border-t border-neutral-200 pt-2">
+                  <p className="text-xs font-semibold text-neutral-500">
+                    Identificador completo del QR
+                  </p>
+                  <p className="mt-1 break-all font-mono text-xs text-neutral-700">
+                    {boleto.codigoQr}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-neutral-50 p-3">
+                <p className="text-xs font-semibold text-neutral-500">
+                  Identificador para captura manual
+                </p>
+                <p className="mt-1 break-all font-mono text-xs font-bold text-[#7a132b]">
+                  {boleto.codigoQr}
+                </p>
+              </div>
+            )}
           </>
         ) : null}
         {vigente && propio && apiActiva && <p className="text-sm text-neutral-600">Al confirmar una reserva, el boleto actualizado se envía automáticamente al correo de tu cuenta.</p>}

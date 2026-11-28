@@ -1,5 +1,6 @@
 import { EncabezadoPagina } from "../componentes/ui/EncabezadoPagina";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
+import { normalizarCodigoBoleto } from "../dominio/pasesEvento";
 import { useEscaneosPendientes } from "../contextos/useEscaneosPendientes";
 import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 import { inicioEnMexico } from "../dominio/solicitudes";
@@ -197,8 +198,9 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
   };
 
   const ejecutarEscaneo = async (codigoAProcesar: string, validarFormatoManual = false) => {
-    if (!codigoAProcesar.trim() || validacionEnCurso.current) return;
-    if (!/^(?:TT-[A-F0-9]{32}|[A-F0-9]{64}|[A-F0-9]{16})$/i.test(codigoAProcesar.trim())) {
+    const codigoNormalizado = normalizarCodigoBoleto(codigoAProcesar);
+    if (!codigoNormalizado || validacionEnCurso.current) return;
+    if (!/^(?:TT-[A-F0-9]{32}|[A-F0-9]{64}|[A-F0-9]{16})$/i.test(codigoNormalizado)) {
       setUltimoResultado({ exito: false, resultado: 'codigo_no_reconocido', mensaje: 'Código no reconocido. Verifica que sea el identificador completo del boleto Ticket Trade.' });
       return;
     }
@@ -218,7 +220,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
     }
 
     if (pendientes.habilitado && !navigator.onLine && fechaSeleccionada) {
-      const guardado = pendientes.guardar(codigoAProcesar.trim(), fechaSeleccionada.id);
+      const guardado = pendientes.guardar(codigoNormalizado, fechaSeleccionada.id);
       mostrarNotificacion(guardado ? 'Escaneo pendiente' : 'No se guardó el escaneo',
         guardado ? 'Se enviará al recuperar conexión. El acceso aún no está validado.' : 'La cola está llena o el navegador no puede guardarla. Recupera la conexión antes de continuar.',
         guardado ? 'advertencia' : 'error');
@@ -230,13 +232,16 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
     setValidando(true);
     try {
       const res = await procesarCheckIn(
-        codigoAProcesar.trim(), usuarioActual?.nombre || 'Staff ESCOM',
+        codigoNormalizado, usuarioActual?.nombre || 'Staff ESCOM',
         fechaSeleccionada?.id, usuarioActual || undefined, eventoSeleccionado?.id,
       );
       if (validarFormatoManual && res.resultado === 'inexistente' && usuarioActual) {
         const instante = Date.now();
         guardarIntentoManualInexistente(usuarioActual.id, instante);
         setAhoraSistema(instante);
+      }
+      if (res.resultado === 'no_autorizado') {
+        reanudarCamaraAlContinuar.current = false;
       }
       setUltimoResultado({ ...res, horaRegistro: horaOficial(Date.now()) });
       setCodigoIngresado('');
@@ -250,7 +255,17 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
   };
 
   const limpiarParaSiguiente = () => {
+    const sinAutorizacion = ultimoResultado?.resultado === 'no_autorizado';
     setUltimoResultado(null);
+    if (sinAutorizacion) {
+      reanudarCamaraAlContinuar.current = false;
+      setFaseControl('seleccion');
+      if (apiActiva) {
+        window.dispatchEvent(new Event('tt:sesion-remota'));
+        window.dispatchEvent(new Event('tt:datos-remotos'));
+      }
+      return;
+    }
     if (reanudarCamaraAlContinuar.current) {
       reanudarCamaraAlContinuar.current = false;
       window.requestAnimationFrame(() => void iniciarCamara());
@@ -274,12 +289,17 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
   };
 
   const terminarControl = () => {
+    const sinAutorizacion = ultimoResultado?.resultado === 'no_autorizado';
     detenerCamara();
     setUltimoResultado(null);
     setFaseControl('seleccion');
     setCodigoIngresado('');
     setErrorCamara('');
     reanudarCamaraAlContinuar.current = false;
+    if (sinAutorizacion && apiActiva) {
+      window.dispatchEvent(new Event('tt:sesion-remota'));
+      window.dispatchEvent(new Event('tt:datos-remotos'));
+    }
   };
 
   const botonPrimario = 'boton-primario inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50';
@@ -380,7 +400,11 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
                       {ultimoResultado.exito && <div className="grid gap-1 py-2.5 sm:grid-cols-[8rem_1fr]"><dt className="text-neutral-600">Hora de ingreso</dt><dd>{ultimoResultado.horaRegistro} h</dd></div>}
                     </dl>}
                     <button type="button" autoFocus onClick={limpiarParaSiguiente} className={`${botonPrimario} mt-4 w-full sm:w-auto`}>
-                      {ultimoResultado.resultado === 'validacion_no_confirmada' ? 'Volver al lector' : 'Escanear siguiente'} <ArrowRight size={16} aria-hidden="true" />
+                      {ultimoResultado.resultado === 'no_autorizado'
+                        ? 'Actualizar permisos'
+                        : ultimoResultado.resultado === 'validacion_no_confirmada'
+                          ? 'Volver al lector'
+                          : 'Escanear siguiente'} <ArrowRight size={16} aria-hidden="true" />
                     </button>
                   </section>
                 ) : (
@@ -419,7 +443,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
                     void ejecutarEscaneo(codigoIngresado, true);
                   }}>
                     <label htmlFor="codigo-boleto-staff" className="block font-semibold text-neutral-900">Código de boleto</label>
-                    <input id="codigo-boleto-staff" type="text" required minLength={16} maxLength={64}
+                    <input id="codigo-boleto-staff" type="text" required minLength={16} maxLength={80}
                       value={codigoIngresado} disabled={validando || abriendoCamara || Boolean(ultimoResultado) || !estadoActividad.disponible}
                       onChange={e => setCodigoIngresado(e.target.value)} autoComplete="off" spellCheck={false}
                       className="block min-h-11 w-full rounded-xl border border-neutral-300 px-3 py-2 font-mono text-base disabled:bg-neutral-100" />

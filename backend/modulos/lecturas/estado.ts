@@ -278,7 +278,10 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
           etiquetaAsiento: r.lugar,
           codigoQr:
             r.titular === u?.id || modoBaseDatos() === "demo" ? r.codigo_qr : "",
-          codigoManual: r.codigo_manual,
+          codigoManual:
+            r.titular === u?.id || modoBaseDatos() === "demo"
+              ? r.codigo_manual
+              : undefined,
           estado:
             r.estado === "Cancelada"
               ? "cancelado"

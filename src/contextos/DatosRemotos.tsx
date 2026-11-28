@@ -1,3 +1,4 @@
+import { normalizarCodigoBoleto } from "../dominio/pasesEvento.js";
 import { crearAlmacenDisponibilidad } from "../servicios/almacenDisponibilidad.js";
 import { crearServicioConfiguracionRecintos } from '../servicios/configuracionRecintos.js';
 import { modoDemostracionActivo } from "../dominio/demostracion.js";
@@ -515,7 +516,7 @@ function DatosDeSesion({ children, usuarioActual }: {
           .catch(() => estadoRef.current);
         const boleto = nuevo.listaBoletos.find(
           (b: any) =>
-            b.idReservacion === r.idReservacion ||
+            (r.idReservacion && b.idReservacion === r.idReservacion) ||
             (r.idBoletoEspecial && b.id === "boleto-esp-" + r.idBoletoEspecial),
         );
         return {
@@ -539,7 +540,7 @@ function DatosDeSesion({ children, usuarioActual }: {
           };
         }
         const nuevo = await cargar().catch(() => estadoRef.current);
-        const codigoNorm = codigo.trim().toUpperCase();
+        const codigoNorm = normalizarCodigoBoleto(codigo).toUpperCase();
         const boleto =
           resultado === "ya_utilizado" || resultado === "cancelado"
             ? nuevo.listaBoletos?.find(
