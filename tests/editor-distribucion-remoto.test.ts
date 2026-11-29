@@ -154,14 +154,15 @@ test('MapaAsientos en editor remoto distingue ocupados de bloqueados, soporta so
     }),
   ).replace(/<!--.*?-->/g, '');
 
-  // Leyendas coordinadas para PostgreSQL (sin Comité / Docente ni Módulo Suprimido)
-  assert.match(htmlEditable, /Asistente \(Libre\)/);
+  // Leyendas coordinadas para PostgreSQL con los nombres unificados del mapa
+  // (sin Comité / Docente ni Módulo suprimido).
+  assert.match(htmlEditable, />Disponible</);
   assert.match(htmlEditable, /★ VIP/);
-  assert.match(htmlEditable, /Staff Técnico/);
-  assert.match(htmlEditable, /Bloqueado \/ Fuera de servicio/);
-  assert.match(htmlEditable, /Ocupado \(no editable\)/);
+  assert.match(htmlEditable, /Staff técnico/);
+  assert.match(htmlEditable, />Bloqueado</);
+  assert.match(htmlEditable, />Ocupado</);
   assert.doesNotMatch(htmlEditable, /Comité \/ Docente/);
-  assert.doesNotMatch(htmlEditable, /Módulo Suprimido/);
+  assert.doesNotMatch(htmlEditable, /Módulo suprimido/i);
 
   // El lugar ocupado se distingue visualmente en azul cielo y está deshabilitado
   const botonOcupado = htmlEditable.match(/<button\b[^>]*title="A-5 — Tiene un apartado o una reserva"[^>]*>.*?<\/button>/)?.[0];
@@ -171,7 +172,7 @@ test('MapaAsientos en editor remoto distingue ocupados de bloqueados, soporta so
   assert.ok(!botonOcupado.includes('lucide-ban'), 'El lugar ocupado no debe mostrarse como bloqueado con ícono Ban');
 
   // El lugar bloqueado sigue habilitado para desbloquear y muestra el ícono Ban
-  const botonBloqueado = htmlEditable.match(/<button\b[^>]*title="A-4 — Bloqueada para logística"[^>]*>.*?<\/button>/)?.[0];
+  const botonBloqueado = htmlEditable.match(/<button\b[^>]*title="A-4 — Bloqueado"[^>]*>.*?<\/button>/)?.[0];
   assert.ok(botonBloqueado, 'Debe renderizar el botón del lugar bloqueado');
   assert.ok(!botonBloqueado.includes('disabled=""'), 'Un lugar bloqueado manualmente en editor debe poder editarse');
   assert.ok(botonBloqueado.includes('lucide-ban'), 'Un lugar bloqueado debe mostrar ícono Ban');

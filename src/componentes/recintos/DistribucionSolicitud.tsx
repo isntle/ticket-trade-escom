@@ -2,6 +2,7 @@ import { nombreActividad } from '../../dominio/actividades';
 import React, { useState } from 'react';
 import type { ElementoFechaSolicitada, Recinto } from '../../tipos';
 import { MapaAsientos } from '../asientos/MapaAsientos';
+import { nombreEstado } from '../asientos/leyendaMapa';
 import { VentanaModal } from '../ui/VentanaModal';
 import { lugaresDelRecinto } from '../../dominio/distribucionSolicitud';
 export function DistribucionSolicitud({dia,recinto,alGuardar}:{dia:ElementoFechaSolicitada;recinto:Recinto;alGuardar:(dia:ElementoFechaSolicitada)=>void}) {
@@ -9,7 +10,7 @@ export function DistribucionSolicitud({dia,recinto,alGuardar}:{dia:ElementoFecha
   const [abierto,setAbierto]=useState(new URLSearchParams(window.location.search).get('distribucion')==='1' && (dia.nombreDia==='Día 1'||dia.nombreActividad!==undefined));
   const [lugares,setLugares]=useState(dia.distribucion || lugaresDelRecinto(recinto));
   const [categoria,setCategoria]=useState<'asistente'|'vip'|'staff'|'bloquear'>('asistente');
-  const etiquetas = { asistente: 'Asistente', vip: 'VIP', staff: 'Staff', bloquear: 'Bloquear lugar' } as const;
+  const etiquetas = { asistente: nombreEstado('disponible'), vip: nombreEstado('vip'), staff: nombreEstado('staff'), bloquear: 'Bloquear lugar' } as const;
   const estilos = {
     asistente: 'border-neutral-800 bg-neutral-800 text-white',
     vip: 'border-amber-600 bg-amber-100 text-amber-950',
