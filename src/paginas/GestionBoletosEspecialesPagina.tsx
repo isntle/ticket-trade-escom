@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { volverA, volverASeccion } from '../dominio/navegacion';
 import { etiquetaActividad, impedimentoApertura, puedeAdministrarTaquilla } from '../dominio/taquilla';
@@ -478,13 +479,7 @@ export const GestionBoletosEspecialesPagina: React.FC<PropiedadesGestionBoletosE
         anchoMaximo="2xl"
       >
         <form onSubmit={manejarEmision} className="space-y-5">
-          {errorEmision && (
-            <AlertaMensaje
-              tipo="error"
-              titulo="No se pudieron generar los boletos"
-              mensaje={errorEmision}
-            />
-          )}
+          {errorEmision && <AvisoResultado titulo="No se pudieron generar los boletos" mensaje={errorEmision} tipo="error" alCerrar={() => setErrorEmision('')}/>}
 
           <div>
             <label htmlFor="actividad-especial" className="text-xs font-bold text-neutral-800 block mb-1.5">
@@ -637,13 +632,7 @@ export const GestionBoletosEspecialesPagina: React.FC<PropiedadesGestionBoletosE
       >
         {boletoParaInvalidar && (
           <div className="space-y-4">
-            {errorInvalidacion && (
-              <AlertaMensaje
-                tipo="error"
-                titulo="No fue posible invalidar el boleto"
-                mensaje={errorInvalidacion}
-              />
-            )}
+            {errorInvalidacion && <AvisoResultado titulo="No fue posible invalidar el boleto" mensaje={errorInvalidacion} tipo="error" alCerrar={() => setErrorInvalidacion('')}/>}
             <AlertaMensaje
               tipo="advertencia"
               mensaje={

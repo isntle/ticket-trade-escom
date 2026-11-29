@@ -1,5 +1,10 @@
 import type { PoolClient } from "pg";
 import { encolarCorreo, correoHabilitado } from "./servicio.js";
+/** El destino proviene exclusivamente de un boleto especial ya emitido y autorizado. */
+export async function encolarAvisoInvitado(c: PoolClient, responsable: string, clave: string, correo: string, nombre: string, titulo: string, detalle: string, ruta: string) {
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(correo)) throw Error('Correo del invitado inválido.');
+  await encolarCorreo(c, responsable, clave, {tipo:'aviso_invitado',correo,nombre,titulo,detalle,ruta});
+}
 /** Solo para comandos autorizados de servidor; jamás aceptar destinatario/ruta de una petición pública. */
 export async function encolarAviso(
   c: PoolClient,

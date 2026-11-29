@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { fallo } from '../../comun/http.js';
 import { consultarAgendaRecintos } from './disponibilidad.js';
+import {inicioEnMexico} from '../../../src/dominio/solicitudes.js';
 import { alternativasDisponibilidad } from '../../../src/dominio/alternativasDisponibilidad.js';
 import { revisarFranjaRecinto, MARGEN_SEPARACION_RECINTOS } from '../../../src/dominio/disponibilidadRecintos.js';
 import type { ActividadDisponibilidad, OcupacionDisponibilidad, RevisionDisponibilidadSolicitud } from '../../../src/servicios/disponibilidadRecintos.js';
@@ -28,10 +29,12 @@ export async function revisarSolicitudServidor(c: PoolClient, u: {id: string; ro
         ...o, tipo: 'evento', fuente: 'propuesta', informativa: false, nombreRecinto: '', titulo: 'Otra actividad de esta solicitud',
       }));
       const revision = revisarFranjaRecinto(a, [...recinto.ocupaciones, ...propias], agenda.margenSeparacionMinutos);
+      revision.horarioVencido = inicioEnMexico(a.fecha, a.horaInicio) <= Date.now();
+      if (revision.horarioVencido) revision.disponible = false;
       revision.conflictos = revision.conflictos.map(o => ({...o, ...(posteriores.has(o.id) ? {posteriorAlEnvio: true} : {})}));
       const capacidades = new Map<string, number>(recintos.filter(r => a.acceso !== 'Entrada libre' || r.tipo !== 'Laboratorio').map(r => [r.id,r.capacidad]));
       revisiones.push({...revision, nombreActividad: a.nombreActividad, nombreRecinto: a.nombreRecinto,
-        alternativas: revision.disponible ? [] : alternativasDisponibilidad(a, actividades, agenda, capacidades, a.aforo)});
+        alternativas: revision.disponible || revision.horarioVencido ? [] : alternativasDisponibilidad(a, actividades, agenda, capacidades, a.aforo).filter(o => inicioEnMexico(o.fecha,o.horaInicio)>Date.now())});
     }
   }
   return {idSolicitud: id, versionSolicitud: s.version, consultadoEn: new Date().toISOString(), margenSeparacionMinutos: MARGEN_SEPARACION_RECINTOS, actividades: revisiones};

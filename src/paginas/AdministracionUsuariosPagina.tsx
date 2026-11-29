@@ -1,8 +1,11 @@
+import {VentanaModal} from "../componentes/ui/VentanaModal";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
+import {AltaUsuarioAdministracion} from '../componentes/usuarios/AltaUsuarioAdministracion';
+import {transporteApi} from '../servicios/http';
 import { apiActiva } from '../servicios/modoDatos';
 import { afiliacionLegible } from "../utilidades/afiliacion";
 import { volverASeccion } from '../dominio/navegacion';
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Users,
   Shield,
@@ -36,11 +39,23 @@ export const AdministracionUsuariosPagina: React.FC<
     asignarRolesAUsuario,
     asociarStaffAEvento,
     alternarEstadoUsuario,
+    refrescarUsuarios,
   } = useAutenticacion();
   const { listaEventos } = useDatos();
   const { mostrarNotificacion } = useNotificaciones();
 
   const [busqueda, setBusqueda] = useState("");
+  const [altaAbierta,setAltaAbierta]=useState(false);
+  const [usuarioEstado,setUsuarioEstado]=useState<Usuario|null>(null),[motivoEstado,setMotivoEstado]=useState(''),[cambiandoEstado,setCambiandoEstado]=useState(false);
+  const cambioEstadoPendiente=useRef(false);
+  const [reenviando,setReenviando]=useState<string>();
+  const envioInvitacion=useRef(false);
+  const reenviarInvitacion=async(id:string)=>{
+    if(envioInvitacion.current)return;envioInvitacion.current=true;setReenviando(id);
+    try{const r=await transporteApi()<{mensaje:string}>('/auth/usuarios/'+id+'/invitacion',{metodo:'POST',datos:{}});await refrescarUsuarios?.();mostrarNotificacion('Invitación enviada',r.mensaje,'exito');}
+    catch(error){mostrarNotificacion('No se pudo reenviar la invitación',error instanceof Error?error.message:'Inténtalo de nuevo.','error');}
+    finally{envioInvitacion.current=false;setReenviando(undefined);}
+  };
   const [filtroRol, setFiltroRol] = useState<string>("todos");
 
   // Modal para gestionar roles
@@ -105,17 +120,14 @@ export const AdministracionUsuariosPagina: React.FC<
   };
 
   const alternarEstado = async (u: Usuario) => {
-    let motivo: string | undefined = undefined;
-    if (u.estaActivo) {
-      const input = window.prompt(
-        `Indica el motivo para suspender la cuenta de ${u.nombre}:`,
-        "Suspensión administrativa",
-      );
-      if (input === null) return;
-      motivo = input.trim() || "Suspensión administrativa";
-    }
+    if(cambioEstadoPendiente.current)return;
+    if(u.estaActivo&&!motivoEstado.trim()){mostrarNotificacion('Indica el motivo','Explica por qué se suspende la cuenta.','advertencia');return;}
+    cambioEstadoPendiente.current=true;setCambiandoEstado(true);
+    try {
+    const motivo = u.estaActivo ? motivoEstado.trim() : undefined;
     const res = await alternarEstadoUsuario(u.id, motivo);
     if (res.exito) {
+      setUsuarioEstado(null);
       mostrarNotificacion(
         "Estado de Cuenta Actualizado",
         res.mensaje || (u.estaActivo ? "Cuenta suspendida." : "Cuenta activada."),
@@ -124,6 +136,8 @@ export const AdministracionUsuariosPagina: React.FC<
     } else {
       mostrarNotificacion("Error", res.mensaje, "error");
     }
+    } catch(error){mostrarNotificacion('No se pudo cambiar el estado',error instanceof Error?error.message:'Vuelve a consultar la cuenta.','error');}
+    finally {cambioEstadoPendiente.current=false;setCambiandoEstado(false);}
   };
 
   const abrirModalStaff = (u: Usuario) => {
@@ -155,16 +169,16 @@ export const AdministracionUsuariosPagina: React.FC<
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 animate-in fade-in duration-200">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
         <BotonRegresar destino="Volver a la cartelera" alVolver={() => navigate(volverASeccion("/eventos"))} />
 
         <button
           type="button"
-          onClick={() => navigate("/registro")}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#7a132b] text-white rounded-xl text-xs font-bold hover:bg-[#620f23] transition-colors"
+          onClick={() => apiActiva ? setAltaAbierta(true) : navigate("/registro")}
+          className="mb-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#7a132b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#620f23] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a132b]"
         >
-          <UserPlus className="w-3.5 h-3.5" />
-          <span>Registrar Nuevo Usuario</span>
+          <UserPlus size={17} aria-hidden="true" />
+          <span>Registrar usuario</span>
         </button>
       </div>
 
@@ -308,9 +322,9 @@ export const AdministracionUsuariosPagina: React.FC<
                   </td>
 
                   <td className="px-5 py-3.5">
-                    <button
+                    {u.invitacionPendiente ? <div className="space-y-2"><span className="block text-xs font-semibold text-neutral-600">Invitación pendiente</span><button type="button" disabled={!!reenviando} onClick={()=>void reenviarInvitacion(u.id)} className="text-xs font-semibold text-[#7a132b] underline disabled:opacity-50">{reenviando===u.id?'Enviando…':'Reenviar invitación'}</button></div> : u.correoConfirmado===false ? <span className="text-xs text-neutral-500">Correo pendiente de confirmar</span> : <button
                       type="button"
-                      onClick={() => void alternarEstado(u)}
+                      onClick={() => {setMotivoEstado('');setUsuarioEstado(u);}}
                       className={`inline-flex items-center gap-1 font-bold text-[11px] cursor-pointer ${
                         u.estaActivo
                           ? "text-emerald-700"
@@ -328,7 +342,7 @@ export const AdministracionUsuariosPagina: React.FC<
                           <span>Suspendido</span>
                         </>
                       )}
-                    </button>
+                    </button>}
                   </td>
 
                   {!apiActiva && (
@@ -383,6 +397,14 @@ export const AdministracionUsuariosPagina: React.FC<
       </div>
 
       {/* ========================================================================= */}
+      {usuarioEstado && <VentanaModal estaAbierto titulo={usuarioEstado.estaActivo?'Suspender cuenta':'Activar cuenta'} alCerrar={()=>{if(!cambiandoEstado)setUsuarioEstado(null);}}>
+        <p className="text-sm leading-6 text-neutral-600">{usuarioEstado.estaActivo?'Se suspenderá el acceso a la cuenta de ':'Se habilitará el acceso a la cuenta de '}<strong>{usuarioEstado.nombre}</strong>.</p>
+        <form noValidate className="mt-4 space-y-4" onSubmit={e=>{e.preventDefault();void alternarEstado(usuarioEstado);}}>
+          {usuarioEstado.estaActivo && <label className="block text-sm font-semibold">Motivo de suspensión<textarea maxLength={2000} disabled={cambiandoEstado} value={motivoEstado} onChange={e=>setMotivoEstado(e.target.value)} className="mt-2 block w-full rounded-xl border border-neutral-300 p-3 text-sm"/></label>}
+          <div className="flex justify-end gap-3"><button type="button" disabled={cambiandoEstado} onClick={()=>setUsuarioEstado(null)} className="rounded-xl border px-4 py-2.5 text-sm font-semibold">Cancelar</button><button disabled={cambiandoEstado} className="rounded-xl bg-[#7a132b] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{cambiandoEstado?'Guardando…':'Confirmar cambio'}</button></div>
+        </form>
+      </VentanaModal>}
+      {altaAbierta && <AltaUsuarioAdministracion alCerrar={()=>setAltaAbierta(false)}/>}
       {/* MODAL 1: EDITAR ROLES                                                     */}
       {/* ========================================================================= */}
       {usuarioEditandoRoles && (

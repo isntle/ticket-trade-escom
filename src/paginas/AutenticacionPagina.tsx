@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 import {transporteApi} from "../servicios/http";
 import {apiActiva} from '../servicios/modoDatos';
@@ -220,14 +221,7 @@ export function AutenticacionPagina({
         </p>
       </header>
 
-      {mensaje && (
-        <p
-          role="status"
-          className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900"
-        >
-          {textoParaUsuario(mensaje)}
-        </p>
-      )}
+      {mensaje && <AvisoResultado titulo="Aviso de tu cuenta" mensaje={mensaje} tipo="informacion" alCerrar={() => setMensaje('')}/>}
 
       {view === "login" && (
         <>
@@ -302,7 +296,7 @@ export function AutenticacionPagina({
                 <form className="space-y-3" onSubmit={async e=>{e.preventDefault();setAbriendoPresentacion(true);setErrorPresentacion('');try{await transporteApi()('/auth/presentacion',{metodo:'POST',datos:{clave:clavePresentacion}});setClavePresentacion('');await auth.refrescarUsuarios?.();}catch(error){setErrorPresentacion(error instanceof Error?error.message:'No se pudo habilitar el acceso.');}finally{setAbriendoPresentacion(false);}}}>
                   <p className="text-sm text-neutral-600">Estos perfiles utilizan los registros de la plataforma. Introduce la clave privada para mostrar las tarjetas.</p>
                   <label className="block text-sm font-semibold">Clave de presentación<input type="password" autoComplete="off" value={clavePresentacion} onChange={e=>setClavePresentacion(e.target.value)} className={campo} required /></label>
-                  {errorPresentacion&&<p role="alert" className="text-sm text-red-700">{textoParaUsuario(errorPresentacion)}</p>}
+                  {errorPresentacion && <AvisoResultado titulo="No se pudo abrir la presentación" mensaje={errorPresentacion} tipo="error" alCerrar={() => setErrorPresentacion('')}/>}
                   <button disabled={abriendoPresentacion} className={boton}>{abriendoPresentacion?'Habilitando…':'Mostrar perfiles'}</button>
                 </form>
               )}
@@ -319,6 +313,7 @@ export function AutenticacionPagina({
                     <span className="block truncate text-sm font-bold text-neutral-800 group-hover:text-[#7a132b]">
                       {u.nombre}
                     </span>
+                    {u.afiliacion === "profesor" && <span className="block text-xs text-neutral-500">{u.tieneJefaturaAcademica ? "Con jefatura de academia" : "Sin jefatura de academia"}</span>}
                     {verificacionIdentidadVigente(u) && <span className="flex items-center gap-1 text-xs font-semibold text-sky-700"><BadgeCheck size={14} aria-hidden="true" />Verificado</span>}
                     <span className="text-xs text-neutral-500">
                       {u.roles.includes("admin") ? "Administración" : u.roles.includes("subdireccion") ? "Subdirección" : u.roles.includes("staff") ? "Personal de acceso" : {
@@ -611,11 +606,9 @@ export function AutenticacionPagina({
           ) : (
             <>
               <p className="text-sm text-neutral-600">
-                El enlace vence en 15 minutos. El envío real de correo aún no
-                está configurado; en demostración puedes usar un código de
-                prueba.
+                El enlace vence en 30 minutos y solo puede usarse una vez. Abre el correo de recuperación para elegir una nueva contraseña. Si no aparece, revisa correo no deseado.
               </p>
-              {codigoDemo && (
+              {!apiActiva && codigoDemo && (
                 <div className="break-all rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-sm">
                   Código de demostración (no acredita acceso al buzón):{" "}
                   <output className="block select-all font-mono font-bold text-[#7a132b]">

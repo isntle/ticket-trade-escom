@@ -56,7 +56,7 @@ export const CarteleraEventosPagina: React.FC<PropiedadesCarteleraEventos> = ({
   const eventosFiltrados = useMemo(() => {
     return listaEventos.filter((evento) => {
       if (evento.estado !== "publicado") return false;
-      if (evento.visibilidad === "privado") return false;
+      if (evento.visibilidad === "privado" && !usuarioActual?.roles.some(r => r === 'admin' || r === 'subdireccion') && evento.idOrganizador !== usuarioActual?.id) return false;
       if (
         periodo === "proximos"
           ? !tieneSesionFutura(evento)
@@ -99,6 +99,7 @@ export const CarteleraEventosPagina: React.FC<PropiedadesCarteleraEventos> = ({
     });
   }, [
     listaEventos,
+    usuarioActual,
     terminoBusqueda,
     categoriaSeleccionada,
     modalidadSeleccionada,
@@ -200,9 +201,7 @@ export const CarteleraEventosPagina: React.FC<PropiedadesCarteleraEventos> = ({
         <EstadoVacio
           icono={<Calendar className="w-8 h-8 text-neutral-400" />}
           titulo="Sin eventos próximos"
-          descripcion={modoDemostracionActivo()?"Actualmente no hay eventos próximos en este catálogo.":"Aún no se han publicado eventos en este entorno. Puedes consultar el catálogo académico de demostración sin modificar tus registros."}
-          textoAccion={!modoDemostracionActivo()?"Ver eventos de demostración":undefined}
-          alHacerAccion={!modoDemostracionActivo()?()=>window.location.assign("/eventos?demo=1"):undefined}
+          descripcion="Actualmente no hay eventos próximos publicados. Vuelve a consultar la cartelera más adelante."
         />
       ) : eventosFiltrados.length === 0 ? (
         <EstadoVacio
@@ -289,6 +288,7 @@ export const CarteleraEventosPagina: React.FC<PropiedadesCarteleraEventos> = ({
 
                     <h2 className="text-xl sm:text-2xl font-black text-neutral-900 tracking-tight leading-snug group-hover:text-[#7a132b] transition-colors">
                       {eventoDestacado.titulo}
+                      {eventoDestacado.visibilidad === 'privado' && <span className="ml-2 inline-block rounded-lg border border-neutral-300 px-2 py-1 align-middle text-xs font-semibold">Privado</span>}
                     </h2>
 
                     <p className="text-xs sm:text-sm text-neutral-600 line-clamp-3 leading-relaxed">
@@ -403,6 +403,7 @@ export const CarteleraEventosPagina: React.FC<PropiedadesCarteleraEventos> = ({
 
                           <h3 className="font-extrabold text-sm sm:text-base text-neutral-900 leading-snug group-hover:text-[#7a132b] transition-colors line-clamp-2">
                             {evento.titulo}
+                            {evento.visibilidad === 'privado' && <span className="ml-2 inline-block rounded-lg border border-neutral-300 px-2 py-1 align-middle text-xs font-semibold">Privado</span>}
                           </h3>
 
                           <p className="text-xs text-neutral-500 line-clamp-2 leading-relaxed">

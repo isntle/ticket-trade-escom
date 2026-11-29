@@ -36,6 +36,13 @@ test("calendario IPN escolarizado: límites oficiales, receso y renovación de p
   assert.match(impedimentoVerificacion(cuenta,p,Date.parse("2026-10-25T12:00:00-06:00"))!, /tres rechazos/);
   assert.equal(impedimentoVerificacion(cuenta,p,Date.parse("2027-01-25T00:00:00-06:00")), undefined);
 });
+test("durante el receso se informa cuándo vuelve a abrir el envío de expedientes", () => {
+  const mensaje = impedimentoVerificacion(USUARIOS_INICIALES[0], PERIODOS_IPN_2026_2027,
+    Date.parse("2026-12-21T12:00:00-06:00"));
+  assert.match(mensaje!, /25 de enero de 2027/);
+  assert.match(mensaje!, /27\/2/);
+  assert.doesNotMatch(mensaje!, /debe configurar/);
+});
 test("la precarga no sobrescribe calendarios guardados ni oculta datos inválidos", () => {
   const anterior = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   let valor: string | null = null;

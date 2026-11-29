@@ -1209,6 +1209,11 @@ export const ProveedorDatos: React.FC<{ children: React.ReactNode }> = ({ childr
       "Cancelación",
       "Cancelación por el solicitante",
     );
+    if (solicitud.estado === 'borrador' && !solicitud.fechaEnvioInicial) {
+      const resultado = persistirSolicitudes(lista.filter(item => item.id !== id));
+      if (resultado.exito) setListaEventos(eventos => eventos.filter(e => e.idSolicitud !== id || e.estado !== 'borrador'));
+      return resultado;
+    }
     return persistirSolicitudes(
       lista.map((item) => (item.id === id ? nueva : item)),
     );

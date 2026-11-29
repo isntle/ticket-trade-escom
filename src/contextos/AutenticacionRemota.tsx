@@ -178,7 +178,7 @@ export function ProveedorAutenticacionRemota({
     },
     cambiarUsuario: async (id: string) => {
       if (!modoDemostracionActivo()) return noDisponible();
-      const u = usuarios.find((u) => u.id === id);
+      const u = usuariosPresentacion.find((u) => u.id === id);
       if (!u) return noDisponible();
       return iniciarSesion(u.correo, u.password || "Password123!");
     },

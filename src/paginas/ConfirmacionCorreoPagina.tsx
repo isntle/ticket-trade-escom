@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 import { destinoInternoSeguro } from '../dominio/navegacion';
@@ -47,16 +48,12 @@ export function ConfirmacionCorreoPagina({
         Confirma tu correo con el enlace recibido. Esto no equivale a
         verificación documental ni concede facultades para organizar eventos.
       </p>
-      <p className="mb-5 rounded-xl bg-amber-50 p-4 text-sm">
+      <p className="mb-5 text-sm leading-6 text-neutral-600">
         {apiActiva
           ? `Enviamos un enlace de confirmación${correo ? ` a ${correo}` : ' a tu correo'}. Abre el mensaje y pulsa «Confirmar correo». Si aún no aparece, revisa correo no deseado; la entrega puede tardar unos minutos.`
           : 'Esta vista usa datos locales. Puedes probar la confirmación con el código de demostración; no se envía a un buzón real.'}
       </p>
-      {mensaje && (
-        <p role="status" className="my-4 text-sm">
-          {textoParaUsuario(mensaje)}
-        </p>
-      )}
+      {mensaje && <AvisoResultado titulo="Confirmación de correo" mensaje={mensaje} tipo="informacion" alCerrar={() => setMensaje('')}/>}
       {confirmado ? (
         <>
           <p className="rounded-xl bg-emerald-50 p-4 text-emerald-900">
@@ -71,7 +68,7 @@ export function ConfirmacionCorreoPagina({
         </>
       ) : (
         <>
-          {codigo && (
+          {!apiActiva && codigo && (
             <p className="my-4 break-all rounded-xl border p-4 text-sm">
               Código de demostración (24 horas, un solo uso):{" "}
               <output className="block select-all font-mono">{codigo}</output>
@@ -149,7 +146,7 @@ export function ConfirmacionCorreoPagina({
           Consultar cartelera
         </button>
       </nav>
-      {modoDemostracionActivo() &&
+      {!apiActiva && modoDemostracionActivo() &&
         auth.usuarioActual?.id === "usr-estudiante-sin-confirmar" &&
         auth.usuarioActual.correoConfirmado && (
           <button

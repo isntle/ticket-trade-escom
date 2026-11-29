@@ -49,7 +49,7 @@ export function SolicitudesSubdireccion({
       key={s.id}
       className="grid gap-5 rounded-2xl border border-neutral-200 bg-white p-5 sm:grid-cols-[100px_minmax(0,1fr)] sm:p-6"
     >
-      {cartel(s) && /^(https?:\/\/|data:image\/)/.test(cartel(s)!) ? (
+      {cartel(s) && /^(https?:\/\/|\/api\/archivos\/|\/imagenes\/eventos\/|data:image\/)/.test(cartel(s)!) ? (
         <img
           src={cartel(s)}
           alt={`Cartel de ${s.tituloEvento}`}

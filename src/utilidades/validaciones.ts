@@ -112,23 +112,23 @@ export const MATRIZ_PERMISOS_ROLES: PermisosPorRol[] = [
     nombre: 'Alumno / Asistente General',
     descripcion: 'Miembro de la comunidad politécnica o visitante externo con acceso a cartelera y reservación de boletos.',
     permisos: [
-      'Consultar cartelera pública e interna de eventos',
+      'Consultar eventos públicos y eventos privados con enlace autorizado',
       'Reservar hasta 1 asiento por fecha con apartado temporal (10 min)',
       'Descargar boleto digital y credencial con código QR',
       'Cancelar reservaciones propias',
-      'Inscribirse a lista de espera en eventos con cupo agotado'
+      'Solicitar un aviso por correo cuando se libere cupo'
     ]
   },
   {
     rol: 'organizador',
     nombre: 'Comité Organizador Acreditado',
-    descripcion: 'Docentes o alumnos acreditados con capacidad de crear solicitudes de eventos y configurar recintos.',
+    descripcion: 'Personas verificadas que pueden solicitar eventos y configurar los lugares de sus actividades.',
     permisos: [
       'Crear y enviar solicitudes formales de eventos a Subdirección',
-      'Diseñar y ajustar arreglos espaciales y versiones en recintos autorizados',
-      'Asignar butacas VIP, Comité, Staff y bloqueos técnicos en sus eventos',
-      'Gestionar accesos con clave privada para eventos exclusivos',
-      'Descargar reportes oficiales de asistencia y lista de espera',
+      'Configurar la distribución de lugares de sus actividades',
+      'Asignar lugares generales, VIP, de personal de acceso y bloqueos técnicos',
+      'Compartir enlaces privados de acceso a eventos',
+      'Exportar reportes de participación y asistencia',
       'Designar personal de Staff de apoyo para sus eventos'
     ]
   },
@@ -140,7 +140,7 @@ export const MATRIZ_PERMISOS_ROLES: PermisosPorRol[] = [
       'Escanear y validar códigos QR en tiempo real en recintos',
       'Procesar check-in de boletos con validación de un solo uso',
       'Consultar el semáforo de aforo y ocupación en vivo en el recinto asignado',
-      'Gestionar entrada manual por boleta o nombre en caso de fallo de dispositivo'
+      'Registrar entradas con el código manual del boleto'
     ]
   },
   {
@@ -151,25 +151,22 @@ export const MATRIZ_PERMISOS_ROLES: PermisosPorRol[] = [
       'Revisar, autorizar o rechazar solicitudes formales de eventos',
       'Registrar, modificar y cerrar bloqueos institucionales de recintos',
       'Revisar solicitudes de verificación documental y su vigencia semestral',
-      'Asignar y retirar jefaturas de academia',
-      'Pausar nuevos envíos de verificación con motivo y vigencia',
       'Resolver conflictos de agenda y empalmes con margen de 30 minutos',
-      'Auditar ocupabilidad histórica y asistencia a nivel escuela'
+      'Consultar la ocupación y los reportes de asistencia'
     ]
   },
   {
     rol: 'admin',
     nombre: 'Administrador de Tecnologías de la Información',
-    descripcion: 'Administrador del sistema responsable del catálogo de usuarios, asignación de roles y configuraciones base.',
+    descripcion: 'Responsable del catálogo de usuarios, recintos, jefaturas y calendario de revisión.',
     permisos: [
       'Configurar días laborables e inhábiles sin recalcular plazos anteriores',
       'Registrar, modificar y cerrar mantenimiento y fuera de servicio de recintos',
       'Consultar y revocar verificaciones documentales con motivo',
-      'Gestión de cuentas y catálogo completo de usuarios',
-      'Asignar y revocar roles (Asistente, Organizador, Staff, Subdirección, Admin)',
+      'Registrar usuarios mediante invitación y consultar el directorio',
+      'Asignar y retirar jefaturas de academia a docentes verificados',
       'Asociar personal de Staff con eventos específicos',
-      'Activar o suspender cuentas de usuario',
-      'Restaurar contraseñas y base de datos inicial de demostración'
+      'Activar o suspender cuentas de usuario'
     ]
   }
 ];

@@ -118,8 +118,11 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
   const [urlDocumento, setUrlDocumento] = useState<string | undefined>(
     () => solicitudEnEdicion?.urlDocumento || captura.urlDocumento,
   );
-  const [errorDocumento, setErrorDocumento] = useState("");
-  const [errorFormulario, setErrorFormulario] = useState("");
+  const [errorDocumento, cambiarErrorDocumento] = useState("");
+  const setErrorDocumento = (mensaje: string) => { cambiarErrorDocumento(mensaje); if (mensaje) mostrarNotificacion("No se pudo adjuntar el documento", mensaje, "error"); };
+  const setErrorFormulario = (mensaje: string) => {
+    if (mensaje) mostrarNotificacion("Revisa tu solicitud", mensaje, "advertencia");
+  };
   const [resumenEnvioAbierto, setResumenEnvioAbierto] = useState(false);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
   const [categoria, setCategoria] = useState<CategoriaEvento>(() => solicitudEnEdicion?.categoria || captura.categoria || (solicitudEnEdicion ? 'Académico' : 'Conferencia'));
@@ -200,7 +203,6 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
     const errorDistribucion = !borrador ? validarDistribuciones({fechasSolicitadas:fechas,modalidadAsistencia:modalidad,asistenciaEstimada},listaRecintos) : undefined;
     if (error || errorDistribucion) {
       setErrorFormulario(error || errorDistribucion || '');
-      mostrarNotificacion("Revisa la programación", error || errorDistribucion || "", "advertencia");
       return false;
     }
     if (!borrador && !agendaRemota) {
@@ -661,14 +663,6 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
       <form onSubmit={manejarEnvio} aria-busy={guardandoSolicitud}>
         {guardandoSolicitud && <p role="status" className="mb-4 rounded-xl bg-blue-50 p-3 text-blue-900">Guardando tu solicitud. Espera la confirmación antes de salir.</p>}
         <fieldset disabled={guardandoSolicitud} className="space-y-8 min-w-0">
-        {errorFormulario && (
-          <div
-            role="alert"
-            className="sticky top-20 z-10 rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm font-semibold text-rose-800"
-          >
-            {textoParaUsuario(errorFormulario)}
-          </div>
-        )}
         {/* ========================================================================= */}
         {/* 1. DATOS INSTITUCIONALES DEL SOLICITANTE (Validación institucional ESCOM) */}
         {/* ========================================================================= */}
@@ -808,14 +802,7 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
                     Documento adjunto: {nombreDocumento}
                   </span>
                 )}
-                {errorDocumento && (
-                  <span
-                    role="alert"
-                    className="mt-1 block font-normal text-rose-700"
-                  >
-                    {textoParaUsuario(errorDocumento)}
-                  </span>
-                )}
+
               </label>
             </div>
 

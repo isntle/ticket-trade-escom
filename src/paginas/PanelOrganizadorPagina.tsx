@@ -1,6 +1,10 @@
 import { EncabezadoPagina } from "../componentes/ui/EncabezadoPagina";
 import { modalidadActividad } from "../dominio/actividades";
 import { fechaLegible } from "../dominio/presentacionActividad";
+import {versionSolicitud} from '../dominio/solicitudes';
+import {VentanaModal} from '../componentes/ui/VentanaModal';
+import {useNotificaciones} from '../contextos/NotificacionesContexto';
+import type {SolicitudEvento} from '../tipos';
 import { useImagenEvento } from "../componentes/eventos/useImagenEvento";
 import {
   filtrarPorTituloYEstado,
@@ -70,9 +74,12 @@ export const PanelOrganizadorPagina: React.FC<PropiedadesPanelOrganizador> = ({
   navigate,
   soloSolicitudes = false,
 }) => {
-  const { listaEventos, listaSolicitudes, listaRecintos, listaArreglos } =
+  const { listaEventos, listaSolicitudes, listaRecintos, listaArreglos, cancelarSolicitud } =
     useDatos();
   const { usuarioActual } = useAutenticacion();
+  const {mostrarNotificacion}=useNotificaciones();
+  const [borradorAQuitar,setBorradorAQuitar]=useState<SolicitudEvento|null>(null);
+  const [quitando,setQuitando]=useState(false);
 
   const [pestañaActiva, setPestañaActiva] = useState<
     "eventos" | "solicitudes" | "arreglos"
@@ -92,6 +99,11 @@ export const PanelOrganizadorPagina: React.FC<PropiedadesPanelOrganizador> = ({
   const misArreglos = listaArreglos.filter((a) =>
     misEventos.some((e) => e.fechas.some((f) => f.id === a.idFechaEvento)),
   );
+  const arreglosOrdenados = ordenarEventosOrganizador(misArreglos.map(arreglo=>{
+    const evento=misEventos.find(e=>e.fechas.some(f=>f.id===arreglo.idFechaEvento));
+    const actividad=evento?.fechas.find(f=>f.id===arreglo.idFechaEvento);
+    return {arreglo,estado:evento?.estado || 'finalizado',fechas:actividad?[actividad]:[],fechaPublicacion:evento?.fechaPublicacion};
+  }));
 
   // Obtener estados únicos aplicables para cada pestaña de forma dinámica
   const estadosEventos = useMemo(() => {
@@ -357,7 +369,7 @@ export const PanelOrganizadorPagina: React.FC<PropiedadesPanelOrganizador> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {misArreglos.map((arreglo) => {
+            {arreglosOrdenados.map(({evento:{arreglo},actividadPrincipal:actividad,proximo}) => {
               const recinto = listaRecintos.find(
                 (r) => r.id === arreglo.idRecinto,
               );
@@ -372,9 +384,6 @@ export const PanelOrganizadorPagina: React.FC<PropiedadesPanelOrganizador> = ({
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="px-2 py-0.5 rounded bg-neutral-100 font-mono text-sm text-neutral-600 font-bold">
-                        {arreglo.etiquetaVersion}
-                      </span>
                       <InsigniaEstado estado={arreglo.estado} />
                     </div>
 
@@ -385,6 +394,7 @@ export const PanelOrganizadorPagina: React.FC<PropiedadesPanelOrganizador> = ({
                       <p className="text-sm text-[#7a132b] font-semibold mt-0.5">
                         {recinto?.nombre}
                       </p>
+                      {actividad && <p className="mt-2 flex items-start gap-2 text-sm text-neutral-700"><Calendar size={15} className="mt-0.5 shrink-0" aria-hidden="true"/><span>{fechaLegible(actividad.fecha)} · {actividad.horaInicio}–{actividad.horaFin} h{!proximo && <span className="block text-xs text-neutral-500">{actividad.cancelada || evento?.estado==='cancelado' ? 'Actividad cancelada' : 'Actividad finalizada'}</span>}</span></p>}
                       {evento && (
                         <p className="text-sm text-neutral-500 line-clamp-1 mt-0.5">
                           Evento: {evento.titulo}
@@ -477,19 +487,27 @@ export const PanelOrganizadorPagina: React.FC<PropiedadesPanelOrganizador> = ({
                     {sol.visibilidad === "privado" && <span className="rounded bg-rose-50 px-2 py-0.5">Privado</span>}
                     {sol.esExcepcional && <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-900">Excepcional</span>}
                   </>}
-                  ficha={<p className="flex items-start gap-2"><Calendar size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  ficha={<><p className="flex items-start gap-2"><Calendar size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
                     <span>Solicitud del {new Date(sol.fechaCreacion).toLocaleDateString("es-MX")}</span>
-                  </p>}
-                  acciones={<button type="button" className={accionPrincipal}
+                  </p>{sol.estado==='rechazada' && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-900"><strong>Motivo del rechazo: </strong>{sol.motivoRechazo || 'Consulta el detalle de la solicitud para revisar la resolución.'}</p>}</>}
+                  acciones={<><button type="button" className={accionPrincipal}
                     onClick={() => navigate(`/organizador/solicitudes/${sol.id}`)}>
                     Ver solicitud <ArrowRight size={15} aria-hidden="true" />
-                  </button>}
+                  </button>{sol.estado==='borrador' && <button type="button" className={accionSecundaria} onClick={()=>setBorradorAQuitar(sol)}>Quitar borrador</button>}</>}
                 />
               ))}
             </div>
           )}
         </div>
       )}
+      <VentanaModal estaAbierto={!!borradorAQuitar} alCerrar={()=>{if(!quitando)setBorradorAQuitar(null);}} titulo="Quitar borrador" anchoMaximo="md">
+        <p className="text-sm leading-6 text-neutral-600">Se quitará «{borradorAQuitar?.tituloEvento}» de tus solicitudes. Solo se pueden quitar borradores que todavía no se han enviado a revisión. Los eventos ya autorizados y su historial se conservan.</p>
+        <div className="mt-5 flex flex-wrap justify-end gap-3"><button className={accionSecundaria} disabled={quitando} onClick={()=>setBorradorAQuitar(null)}>Conservar borrador</button><button className={accionPrincipal} disabled={quitando} onClick={async()=>{
+          if(!borradorAQuitar||quitando)return;setQuitando(true);
+          try{const r=await cancelarSolicitud(borradorAQuitar.id,versionSolicitud(borradorAQuitar));if(!r.exito)throw Error(r.error||'Actualiza la lista e inténtalo nuevamente.');setBorradorAQuitar(null);mostrarNotificacion('Borrador retirado','El borrador ya no aparece en tus solicitudes.','exito');}
+          catch(e){mostrarNotificacion('No se pudo quitar el borrador',e instanceof Error?e.message:'Actualiza la lista e inténtalo nuevamente.','error');}finally{setQuitando(false);}
+        }}>{quitando?'Quitando…':'Quitar borrador'}</button></div>
+      </VentanaModal>
     </div>
   );
 };

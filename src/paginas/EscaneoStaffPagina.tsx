@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { EncabezadoPagina } from "../componentes/ui/EncabezadoPagina";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { useEscaneosPendientes } from "../contextos/useEscaneosPendientes";
@@ -399,7 +400,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
                         className={`${camaraActiva ? botonSecundario : botonPrimario} w-full sm:w-auto`}>
                         <Camera size={18} aria-hidden="true" /> {camaraActiva ? 'Detener cámara' : abriendoCamara ? 'Abriendo cámara…' : 'Activar cámara'}
                       </button>
-                      {errorCamara && <p role="alert" className="mt-3 text-sm text-rose-800">{textoParaUsuario(errorCamara)}</p>}
+                      {errorCamara && <AvisoResultado titulo="No se pudo abrir la cámara" mensaje={errorCamara} tipo="error" alCerrar={() => setErrorCamara('')}/>}
                     </div>
                   </section>
                 )}

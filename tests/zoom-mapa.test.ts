@@ -20,7 +20,7 @@ import type { ConfiguracionAsiento } from "../src/tipos";
 
 test("al abrir, el mapa se ajusta al ancho disponible", () => {
   assert.equal(calcularEscalaAjuste(343, 700), 0.49);
-  assert.equal(calcularEscalaAjuste(910, 700), 1.3);
+  assert.equal(calcularEscalaAjuste(910, 700), 1.05);
   assert.equal(calcularEscalaAjuste(2400, 700), ESCALA_MAXIMA_AJUSTE);
   // Redondea hacia abajo para no provocar desplazamiento por decimales.
   assert.ok(calcularEscalaAjuste(300, 620) * 620 <= 300);

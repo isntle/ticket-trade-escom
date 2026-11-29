@@ -1,7 +1,9 @@
+import { AvisoResultado } from "../ui/AvisoResultado";
 import { SimboloTicketTrade } from "./SimboloTicketTrade";
 import { afiliacionLegible } from "../../utilidades/afiliacion";
 import { verificacionIdentidadVigente } from '../../dominio/identidad';
 import { modoDemostracionActivo } from "../../dominio/demostracion";
+import { apiActiva } from "../../servicios/modoDatos";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
@@ -53,6 +55,7 @@ export const BarraSuperior: React.FC<{
     rolActivo,
     cambiarRolActivo,
     todosLosUsuarios,
+    usuariosPresentacion,
     cambiarUsuario,
     cerrarSesion,
   } = useAutenticacion();
@@ -245,7 +248,7 @@ export const BarraSuperior: React.FC<{
                                 <Check size={15} aria-hidden="true" />{avisoEnProceso === n.id ? "Marcando…" : "Marcar como leída"}
                               </button>}
                             </div>
-                            {errorAviso?.id === n.id && <p role="alert" className="mt-1 text-sm text-rose-800">{errorAviso.mensaje}</p>}
+                            {errorAviso?.id === n.id && <AvisoResultado titulo="No se pudo actualizar el aviso" mensaje={errorAviso.mensaje} tipo="error" alCerrar={() => setErrorAviso(undefined)}/>}
                           </li>
                         ))}
                       </ul>
@@ -328,17 +331,18 @@ export const BarraSuperior: React.FC<{
                     {modoDemostracionActivo() && (
                       <details className="mt-3 border-t pt-3">
                         <summary className="cursor-pointer px-2 py-1 text-sm font-semibold text-neutral-600">
-                          Demostración y cuentas de prueba
+                          Cambiar cuenta de presentación
                         </summary>
                         <div className="mt-2 space-y-1">
-                          {todosLosUsuarios.map((usuario) => (
+                          {(apiActiva ? usuariosPresentacion : todosLosUsuarios).map((usuario) => (
                             <button
                               key={usuario.id}
                               onClick={async () => {
-                                (await cambiarUsuario(usuario.id));
+                                const resultado = await cambiarUsuario(usuario.id);
+                                if (!resultado.exito) { mostrarNotificacion('No se pudo cambiar de cuenta',resultado.mensaje || 'Vuelve a iniciar sesión.','error'); return; }
                                 ir(inicioRol[usuario.rolActivo]);
                                 mostrarNotificacion(
-                                  "Cuenta de demostración",
+                                  "Cuenta seleccionada",
                                   usuario.nombre,
                                   "informacion",
                                 );
@@ -357,17 +361,17 @@ export const BarraSuperior: React.FC<{
                               </span>
                             </button>
                           ))}
-                          <button
+                          {!apiActiva && <button
                             onClick={() => {
                               if (
                                 window.confirm(
-                                  "¿Restaurar los datos de prueba de este navegador? Se reemplazarán los cambios locales de demostración.",
+                                  "¿Restaurar los datos de este navegador? Se reemplazarán los cambios locales.",
                                 )
                               ) {
                                 reiniciarDatosIniciales();
                                 mostrarNotificacion(
                                   "Datos restaurados",
-                                  "Se cargaron los datos de demostración.",
+                                  "Se recuperaron los datos iniciales de este navegador.",
                                   "informacion",
                                 );
                                 setMenuAbierto(false);
@@ -376,8 +380,8 @@ export const BarraSuperior: React.FC<{
                             className="mt-2 flex w-full items-center gap-2 rounded-lg border px-3 py-2.5 text-sm"
                           >
                             <RotateCcw size={15} />
-                            Restaurar datos de prueba
-                          </button>
+                            Restaurar datos locales
+                          </button>}
                         </div>
                       </details>
                     )}

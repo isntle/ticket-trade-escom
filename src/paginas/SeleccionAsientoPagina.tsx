@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { AvisoCupo } from "../componentes/taquilla/AvisoCupo";
 import { eventoParaActividad, nombreActividad, modalidadActividad } from '../dominio/actividades';
@@ -296,8 +297,6 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
     if (resultado.exito && resultado.reservacion) {
       setAsientoSeleccionado(asiento);
       setReservacionActiva(resultado.reservacion);
-      const msg = obtenerMensaje('MSG-BOOKING-001');
-      mostrarNotificacion(msg.titulo, msg.descripcion, msg.tipo);
     } else {
       setAsientoSeleccionado(null);
       setReservacionActiva(null);
@@ -436,7 +435,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
 
       {avisoReserva && (
         <div className="mb-6">
-          <AlertaMensaje tipo="advertencia" titulo={avisoReserva.titulo}
+          <AvisoResultado tipo="advertencia" titulo={avisoReserva.titulo}
             mensaje={avisoReserva.mensaje} alCerrar={() => setAvisoReserva(null)} />
         </div>
       )}

@@ -94,6 +94,7 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
   const [idCambioRecinto,setIdCambioRecinto] = React.useState<string|null>(null);
   const [verConstancia,setVerConstancia] = React.useState(interfazSolicitada() === 'UI.22');
   const [compartiendo, setCompartiendo] = React.useState(false);
+  const [confirmarEnlace,setConfirmarEnlace]=React.useState(false);
   const [enlacePrivado, setEnlacePrivado] = React.useState('');
 
   const evento = listaEventos.find((e) => e.id === eventId);
@@ -425,8 +426,11 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
           } catch { mostrarNotificacion('Enlace no disponible', 'No fue posible obtener el enlace privado.', 'error'); }
           finally { setCompartiendo(false); }
         }}>{compartiendo ? 'Obteniendo enlace…' : 'Copiar enlace privado'}</button>}
-        {apiActiva && <button type="button" disabled={compartiendo} className="ml-2 mt-3 rounded-xl border border-neutral-300 px-4 py-2 text-sm font-semibold hover:border-[#7a132b] hover:bg-rose-50 disabled:opacity-50" onClick={async () => {
-          if (!window.confirm('¿Renovar el enlace? El enlace anterior dejará de funcionar. Los boletos confirmados se conservarán.')) return;
+        {apiActiva && <><button type="button" disabled={compartiendo} className="ml-2 mt-3 rounded-xl border border-neutral-300 px-4 py-2 text-sm font-semibold hover:border-[#7a132b] hover:bg-rose-50 disabled:opacity-50" onClick={()=>setConfirmarEnlace(true)}>Renovar enlace</button>
+          <VentanaModal estaAbierto={confirmarEnlace} titulo="Renovar enlace privado" alCerrar={()=>{if(!compartiendo)setConfirmarEnlace(false);}}>
+            <p className="text-sm leading-6 text-neutral-600">El enlace anterior dejará de funcionar. Los boletos confirmados se conservarán. Comparte el nuevo enlace con las personas invitadas.</p>
+            <div className="mt-5 flex justify-end gap-3"><button type="button" disabled={compartiendo} onClick={()=>setConfirmarEnlace(false)} className="rounded-xl border px-4 py-2.5 text-sm font-semibold">Cancelar</button><button type="button" disabled={compartiendo} className="rounded-xl bg-[#7a132b] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" onClick={async()=>{
+              setConfirmarEnlace(false);
           setCompartiendo(true);
           setEnlacePrivado('');
           try {
@@ -438,7 +442,9 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
             mostrarNotificacion('Enlace renovado', 'El enlace anterior ya no funciona. Copia el nuevo enlace para compartirlo.', 'exito');
           } catch { mostrarNotificacion('No se pudo renovar', 'Consulta de nuevo el enlace antes de volver a intentarlo.', 'error'); }
           finally { setCompartiendo(false); }
-        }}>Renovar enlace</button>}
+            }}>{compartiendo?'Renovando…':'Confirmar renovación'}</button></div>
+          </VentanaModal></>}
+
         {enlacePrivado && <label className="mt-3 block text-sm font-semibold">Enlace para invitados<input readOnly value={enlacePrivado} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-lg border border-neutral-300 bg-neutral-50 p-2 text-xs font-normal" /></label>}
       </section>}
       {puedeEditarInformacion && <form id="gestion-informacion" onSubmit={(e) => {

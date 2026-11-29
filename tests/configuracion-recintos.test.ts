@@ -77,6 +77,6 @@ test('ambas pestañas de recintos muestran un solo regreso a Administración', (
       createElement(ContextoDatos.Provider, { value: datos },
         createElement(ProveedorNotificaciones, { children: pagina }))));
     assert.equal((html.match(/Volver a Administración/g) ?? []).length, 1);
-    assert.match(html, verBloqueos ? /Bloqueos de recintos/ : /Calendario hábil de revisión/);
+    assert.match(html, verBloqueos ? /Bloqueos y mantenimiento/ : /Calendario hábil de revisión/);
   }
 });

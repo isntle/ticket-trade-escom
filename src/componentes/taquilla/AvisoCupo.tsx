@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../ui/AvisoResultado";
 import { useEffect, useState } from "react";
 import { transporteApi } from "../../servicios/http";
 
@@ -48,6 +49,6 @@ export function AvisoCupo({ actividad, agotado }: { actividad: string; agotado: 
       <p>No se pudo consultar si tienes un aviso de cupo activo.</p>
       <button type="button" className="mt-2 font-semibold underline" onClick={() => setRevision(n => n + 1)}>Consultar aviso de cupo</button>
     </div>}
-    {mensaje && <p role="status" className="mt-2">{mensaje}</p>}
+    {mensaje && <AvisoResultado titulo="Aviso de cupo" mensaje={mensaje} tipo="informacion" alCerrar={() => setMensaje('')}/>}
   </div>;
 }

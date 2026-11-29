@@ -23,6 +23,8 @@
     "correos:verificar": "tsx backend/scripts/verificar-correo.ts",
     "correos:preview": "tsx backend/scripts/preview-correos.ts",
     "db:recintos": "tsx backend/scripts/recintos.ts",
+    "db:calendario-ipn": "tsx backend/scripts/calendario-ipn.ts",
+    "presentacion:preparar": "tsx backend/scripts/presentacion-viva.ts",
     "verify:api": "node scripts/verificar-api.mjs",
     "catalogo:presentacion": "tsx backend/scripts/catalogo-presentacion.ts"
   },

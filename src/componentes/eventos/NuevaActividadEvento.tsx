@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../ui/AvisoResultado";
 import React from "react";
 import { Plus } from "lucide-react";
 import { useDatos } from "../../contextos/DatosContexto";
@@ -70,11 +71,7 @@ export function NuevaActividadEvento({ evento }: { evento: Evento }) {
             Esta acción de Subdirección amplía la programación autorizada. El
             servidor comprobará disponibilidad, capacidad y lugares.
           </p>
-          {error && (
-            <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">
-              {error}
-            </p>
-          )}
+          {error && <AvisoResultado titulo="Revisa la actividad" mensaje={error} tipo="advertencia" alCerrar={() => setError('')}/>}
           <label className="block text-sm font-semibold">
             Nombre de la actividad
             <input name="nombre" required maxLength={300} className={campo} />

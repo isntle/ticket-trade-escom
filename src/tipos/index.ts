@@ -36,6 +36,7 @@ export interface Usuario {
   urlFoto?: string;
   esVerificado?: boolean;
   correoConfirmado?: boolean;
+  invitacionPendiente?: boolean;
   versionIdentidad?: number;
   versionCredenciales?: number;
   tipoExterno?: "asistente" | "representante";

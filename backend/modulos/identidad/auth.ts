@@ -30,7 +30,7 @@ export async function proyectarUsuario(id: string, incluirPeticiones = false) {
   if (!idValido(id)) return null;
   const { rows } = await pool.query(
     `SELECT c.id_cuenta::text AS id,concat_ws(' ',c.nombres,c.primer_apellido,nullif(c.segundo_apellido,'')) AS nombre,c.correo,
- tc.nombre AS tipo,ec.nombre AS estado,rr.nombre AS afiliacion,c.correo_confirmado_en,e.boleta,m.rfc,
+ tc.nombre AS tipo,ec.nombre AS estado,rr.nombre AS afiliacion,c.correo_confirmado_en,e.boleta,m.rfc,(c.contrasena_hash IS NULL AND ec.nombre='Pendiente de activación') invitacion_pendiente,
  EXISTS(SELECT 1 FROM ticket_trade.v_verificaciones_vigentes v WHERE v.id_cuenta=c.id_cuenta) AS verificado,
  ARRAY(SELECT se.id_evento::text FROM ticket_trade."StaffEvento" se WHERE se.id_cuenta=c.id_cuenta) AS eventos,
  EXISTS(SELECT 1 FROM ticket_trade."JefaturaAcademia" j WHERE j.id_cuenta_empleada=c.id_cuenta) AS jefatura
@@ -145,6 +145,7 @@ export async function proyectarUsuario(id: string, incluirPeticiones = false) {
     rolActivo: roles[0],
     estaActivo: r.estado === "Activa",
     correoConfirmado: !!r.correo_confirmado_en,
+    invitacionPendiente: !!r.invitacion_pendiente,
     esVerificado: r.verificado,
     boleta: r.boleta || undefined,
     rfc: r.rfc || undefined,

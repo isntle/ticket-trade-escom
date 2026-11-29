@@ -108,7 +108,8 @@ export const DetalleEventoPagina: React.FC<PropiedadesDetalleEvento> = ({
     claveVerificada ||
     (evento.claveAccesoPrivada && accessKey === evento.claveAccesoPrivada) ||
     usuarioActual?.id === evento.idOrganizador ||
-    (usuarioActual?.roles.includes('subdireccion') ?? false);
+    (usuarioActual?.roles.some(r => r === 'subdireccion' || r === 'admin') ?? false) ||
+    Boolean(usuarioActual?.eventosAsignadosStaff?.includes(evento.id));
 
   if (esPrivado && !accesoConcedido) {
     return (

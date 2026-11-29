@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../ui/AvisoResultado";
 import React, { useState } from "react";
 import { apiActiva } from "../../servicios/modoDatos";
 import { cabecerasModo } from "../../servicios/http";
@@ -93,7 +94,7 @@ export const TarjetaBoleto: React.FC<PropiedadesTarjetaBoleto> = ({
                 : "Ver actividades del boleto"}
             </button>
             {apiActiva && idPase && <button type="button" disabled={descargando} onClick={() => void descargar()} className="mt-3 ml-2 rounded-xl border border-neutral-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-50">{descargando ? 'Descargando…' : 'Descargar PDF'}</button>}
-            {errorPdf && <p role="alert" className="mt-2 text-sm text-rose-700">{errorPdf}</p>}
+            {errorPdf && <AvisoResultado titulo="No se pudo descargar el boleto" mensaje={errorPdf} tipo="error" alCerrar={() => setErrorPdf('')}/>}
           </div>
         </div>
         <ul className="space-y-3" aria-label="Actividades reservadas">

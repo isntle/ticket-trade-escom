@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../ui/AvisoResultado";
 import React, { useRef, useState } from 'react';
 import { ImagePlus, Replace, Trash2 } from 'lucide-react';
 import { prepararCartel } from '../../utilidades/cartel';
@@ -35,7 +36,7 @@ export function EditorCartel({ urlImagen, nombre, alCambiar, alCambiarEstado, ti
     <input ref={entrada} aria-label={titulo==='Cartel del evento'?'Seleccionar archivo del cartel':`Seleccionar archivo: ${titulo}`} type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" disabled={cargando} onChange={e => void cargar(e.target.files?.[0])} className="sr-only" />
     <button type="button" aria-label={titulo==='Cartel del evento'?'Seleccionar cartel del evento':`Adjuntar ${titulo.toLowerCase()}`} disabled={cargando} onClick={() => entrada.current?.click()} className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#7a132b]/5 px-4 py-5 text-sm font-semibold text-[#7a132b] transition-colors hover:bg-[#7a132b]/10 focus-visible:outline-2 focus-visible:outline-[#7a132b] disabled:opacity-50">{urlImagen ? <Replace className="h-5 w-5" aria-hidden="true" /> : <ImagePlus className="h-6 w-6" aria-hidden="true" />}{cargando ? 'Preparando cartel…' : urlImagen ? 'Cambiar imagen' : titulo==='Cartel del evento'?'Añadir cartel':'Adjuntar itinerario'}</button>
     {cargando && <p role="status" className="text-sm">Preparando vista previa… Espera antes de guardar.</p>}
-    {error && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800"><p>{error}</p><button type="button" onClick={() => estado(false)} className="mt-2 underline">Descartar archivo rechazado</button></div>}
+    {error && <AvisoResultado titulo="No se pudo adjuntar el cartel" mensaje={error} tipo="error" alCerrar={() => estado(false)}/>}
     {urlImagen && <img src={urlImagen} alt={`Vista previa: ${titulo}`} className="max-h-80 w-full rounded-lg bg-neutral-50 object-contain" />}
     {nombre && <p className="break-all text-sm text-neutral-600">Preparado: {nombre}. Se conservará al guardar el formulario.</p>}
     {urlImagen && <button type="button" disabled={cargando} onClick={() => { alCambiar(undefined, ''); estado(false); }} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-neutral-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" aria-hidden="true" />Quitar imagen</button>}

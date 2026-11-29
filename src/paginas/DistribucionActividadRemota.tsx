@@ -1,3 +1,5 @@
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
+import { useNotificaciones } from "../contextos/NotificacionesContexto";
 import { BotonRegresar } from '../componentes/ui/BotonRegresar';
 import React, { useEffect, useState } from 'react';
 import { MapaAsientos } from '../componentes/asientos/MapaAsientos';
@@ -104,6 +106,7 @@ export function DistribucionActividadRemota({
   const [lectura, setLectura] = useState(0);
   const [requiereConsulta, setRequiereConsulta] = useState(false);
   const [aviso, setAviso] = useState('');
+  const { mostrarNotificacion } = useNotificaciones();
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -205,7 +208,9 @@ export function DistribucionActividadRemota({
       setAviso('Distribución guardada.');
       window.dispatchEvent(new Event('tt:datos-remotos'));
     } catch (fallo) {
-      setError(fallo instanceof Error ? fallo.message : 'No se pudo guardar la distribución.');
+      const mensaje = fallo instanceof Error ? fallo.message : 'No se pudo guardar la distribución.';
+      setError(mensaje);
+      mostrarNotificacion('No se pudo guardar la distribución', mensaje, 'error');
       if (!(fallo instanceof ErrorApi) || fallo.estado !== 422) setRequiereConsulta(true);
     } finally {
       setOcupado(false);
@@ -248,7 +253,7 @@ export function DistribucionActividadRemota({
       </label>}
       {!opciones.length && !mensajeSinAcceso && <p>No hay actividades con lugares asignados disponibles para tu cuenta.</p>}
       {ocupado && <p role="status">Procesando distribución…</p>}
-      {aviso && <p role="status" className="text-emerald-800">{aviso}</p>}
+      {aviso && <AvisoResultado titulo="Distribución guardada" mensaje={aviso} tipo="exito" alCerrar={() => setAviso('')}/> }
       {error && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3">
           <p role="alert" className="text-sm text-rose-900">{error}</p>

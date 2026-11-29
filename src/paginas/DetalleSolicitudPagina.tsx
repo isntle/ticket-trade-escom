@@ -42,7 +42,7 @@ const formatoFecha = (valor: string) =>
 const archivoSeguro = (url?: string) =>
   Boolean(
     url &&
-    /^(https?:\/\/|\/api\/archivos\/|data:image\/(png|jpeg|webp);base64,|data:application\/pdf;base64,)/i.test(
+    /^(https?:\/\/|\/api\/archivos\/|\/imagenes\/eventos\/|data:image\/(png|jpeg|webp);base64,|data:application\/pdf;base64,)/i.test(
       url,
     ),
   );
@@ -96,7 +96,11 @@ export const DetalleSolicitudPagina: React.FC<{
   const { mostrarNotificacion } = useNotificaciones();
   const [accion, setAccion] = useState<Accion | null>(null);
   const [motivo, setMotivo] = useState("");
-  const [error, setError] = useState("");
+  const [error, cambiarError] = useState("");
+  const setError = (mensaje: string) => {
+    cambiarError(mensaje);
+    if (mensaje) mostrarNotificacion("No se pudo actualizar la solicitud", mensaje, "error");
+  };
   const [guardando, setGuardando] = useState(false);
   const [actualizarDisponibilidad, setActualizarDisponibilidad] = useState(0);
   const [versionConsultada, setVersionConsultada] = useState(1);
@@ -869,14 +873,6 @@ export const DetalleSolicitudPagina: React.FC<{
                   </span>
                 )}
               </label>
-            )}
-            {error && (
-              <p
-                role="alert"
-                className="rounded-xl bg-rose-50 p-3 text-rose-800"
-              >
-                {textoParaUsuario(error)}
-              </p>
             )}
             {error && accion === "autorizar" && (
               <button

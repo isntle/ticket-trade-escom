@@ -88,4 +88,31 @@ test('Sprint 9 dictamen: bloqueo posterior, alternativas autorizadas y devoluci�
     await c.query('UPDATE ticket_trade."Actividad" SET aforo_solicitado=10 WHERE id_evento=$1', [s.idEvento]);
     await c.query('UPDATE ticket_trade."Recinto" SET aforo_maximo=20 WHERE id_recinto=ANY($1::bigint[])', [recintos.slice(0,2)]);
   });
+  await t.test('los horarios pasados no se anuncian disponibles ni ofrecen alternativas',async()=>{
+    const pasada=await bien(await pedir('/organizacion/solicitudes',titular,{tituloEvento:'Horario anterior',descripcionEvento:'Consulta histórica de horario',categoria:'Conferencia',visibilidad:'privado',correoContacto:'historial@example.invalid',telefonoContacto:'5555555555',idArchivoCartel:cartel,enviar:false,
+      fechasSolicitadas:[{idRecinto:recintos[2],fecha:'2000-01-15',horaInicio:'10:00',horaFin:'11:00',nombreActividad:'Sesión anterior',asistenciaEstimada:3,modalidadAsistencia:'registro'}]}),201);
+    const revision:RevisionDisponibilidadSolicitud=await bien(await pedir(`/organizacion/solicitudes/${pasada.id}/disponibilidad`,titular));
+    assert.equal(revision.actividades[0].horarioVencido,true);assert.equal(revision.actividades[0].disponible,false);assert.deepEqual(revision.actividades[0].alternativas,[]);
+  });
+  await t.test('quitar borrador exige titular y versión y lo retira de solicitudes y distribuciones',async()=>{
+    const borrador=await bien(await pedir('/organizacion/solicitudes',titular,{tituloEvento:'Borrador pendiente',descripcionEvento:'Propuesta aún no enviada',categoria:'Conferencia',visibilidad:'privado',correoContacto:'borrador@example.invalid',telefonoContacto:'5555555555',idArchivoCartel:cartel,enviar:false,
+      fechasSolicitadas:[{idRecinto:recintos[2],fecha:'2099-12-09',horaInicio:'10:00',horaFin:'11:00',nombreActividad:'Sesión futura',asistenciaEstimada:3,modalidadAsistencia:'registro'}]}),201);
+    const estado=await bien(await pedir('/estado',titular));const solicitud=estado.listaSolicitudes.find((x:any)=>x.id===borrador.id);assert.ok(solicitud);
+    const ruta=`/organizacion/solicitudes/${borrador.id}/cancelacion`;
+    assert.equal((await pedir(ruta,ajeno,{version:solicitud.version})).status,409);
+    assert.equal((await pedir(ruta,titular,{version:solicitud.version+1})).status,409);
+    await bien(await pedir(ruta,titular,{version:solicitud.version}));
+    const despues=await bien(await pedir('/estado',titular));assert.ok(!despues.listaSolicitudes.some((x:any)=>x.id===borrador.id));assert.ok(!despues.listaEventos.some((x:any)=>x.id===borrador.idEvento));
+    assert.equal((await pool.query('SELECT 1 FROM ticket_trade."SolicitudEvento" WHERE id_solicitud_evento=$1',[borrador.id])).rowCount,1,'Se conserva el registro sin borrar datos relacionados');
+    await pool.query(`UPDATE ticket_trade."Evento" SET id_estado_evento=(SELECT id_estado_evento FROM ticket_trade."EstadoEvento" WHERE nombre='Publicado'),publicado_en=clock_timestamp() WHERE id_evento=$1`,[borrador.idEvento]);
+    const publicado=await bien(await pedir('/estado',titular));assert.ok(publicado.listaEventos.some((x:any)=>x.id===borrador.idEvento),'Un evento publicado no desaparece por un borrador antiguo descartado');
+  });
+  await t.test('el solicitante conserva el rechazo y su motivo en la bandeja',async()=>{
+    const propuesta=await bien(await pedir('/organizacion/solicitudes',titular,{tituloEvento:'Encuentro por revisar',descripcionEvento:'Propuesta de encuentro académico',categoria:'Conferencia',visibilidad:'privado',correoContacto:'encuentro@example.invalid',telefonoContacto:'5555555555',idArchivoCartel:cartel,enviar:true,
+      fechasSolicitadas:[{idRecinto:recintos[2],fecha:'2099-12-10',horaInicio:'10:00',horaFin:'11:00',nombreActividad:'Sesión futura',asistenciaEstimada:3,modalidadAsistencia:'registro'}]}),201);
+    const motivo='El recinto no cuenta con el equipamiento solicitado.';
+    await bien(await pedir(`/organizacion/solicitudes/${propuesta.id}/resolucion`,sub,{decision:'Rechazada',version:1,mensaje:motivo}));
+    const estado=await bien(await pedir('/estado',titular));const resuelta=estado.listaSolicitudes.find((x:any)=>x.id===propuesta.id);assert.equal(resuelta.estado,'rechazada');assert.equal(resuelta.motivoRechazo,motivo);
+  });
+
 });

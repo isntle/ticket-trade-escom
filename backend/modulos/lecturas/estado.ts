@@ -100,7 +100,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     LEFT JOIN ticket_trade."PerfilUsuario" pu ON pu.id_cuenta=c.id_cuenta LEFT JOIN ticket_trade."RolRegistro" rr ON rr.id_rol_registro=pu.id_rol_registro
     JOIN ticket_trade."EstadoSolicitudEvento" es USING(id_estado_solicitud_evento) LEFT JOIN ticket_trade."TipoAnticipacion" ta USING(id_tipo_anticipacion)
     JOIN ticket_trade."CategoriaEvento" ce USING(id_categoria_evento) JOIN ticket_trade."VisibilidadEvento" ve USING(id_visibilidad_evento)
-    LEFT JOIN ticket_trade."Archivo" ar ON ar.id_archivo=e.id_archivo_cartel WHERE $1::boolean OR e.id_cuenta_organizadora=$2 ORDER BY s.id_solicitud_evento DESC`,
+    LEFT JOIN ticket_trade."Archivo" ar ON ar.id_archivo=e.id_archivo_cartel WHERE ($1::boolean OR e.id_cuenta_organizadora=$2) AND NOT (es.nombre='Cancelada' AND s.envio_inicial IS NULL) ORDER BY s.id_solicitud_evento DESC`,
           [revisor, u.id],
         )
       ).rows.map((s) => {
@@ -388,7 +388,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     await pool.query(
       "SELECT clave id,to_char(inicio,'YYYY-MM-DD') inicio,to_char(fin,'YYYY-MM-DD') fin FROM ticket_trade.\"PeriodoEscolar\" ORDER BY inicio",
     )
-  ).rows.map((p) => ({ ...p, fuente: "Periodo configurado en PostgreSQL" }));
+  ).rows.map((p) => ({ ...p, fuente: "Calendario académico institucional" }));
   const notificaciones = !u
     ? []
     : (

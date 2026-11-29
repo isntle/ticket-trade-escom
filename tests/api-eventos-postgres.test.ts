@@ -440,6 +440,15 @@ test(
       'DELETE FROM ticket_trade."EntradaOrdinaria" WHERE id_entrada_ordinaria=$1',
       [entrada],
     );
+    // Cancelación: personal asignado, invitados sin cuenta y destinatarios repetidos.
+    await conTransaccion(async c => {
+      await c.query(`INSERT INTO ticket_trade."InvitacionStaff"(id_evento,id_cuenta_invitada,id_estado_invitacion_staff,enviada_en) VALUES($1,1006,(SELECT id_estado_invitacion_staff FROM ticket_trade."EstadoInvitacionStaff" WHERE nombre='Aceptada'),now())`,[fixture.e]);
+      await c.query('INSERT INTO ticket_trade."StaffEvento" VALUES($1,1006)',[fixture.e]);
+    });
+    for (const [correoDestino,cantidad] of [['invitada-sin-cuenta@example.invalid',2],[correoAjeno,1]] as const) {
+      const emitido=await post('taquilla/especiales',{idEvento:fixture.e,idFechaEvento:fixture.actividades[0].id,tipo:'vip',cantidad,nombreBase:'Invitada académica',correoDestino},cookie);
+      assert.equal(emitido.status,201,await emitido.clone().text());
+    }
     const antes = await versionEvento(pool, fixture.e);
     r = await post(
       "organizacion/eventos/" + fixture.e + "/cancelacion",
@@ -458,6 +467,14 @@ test(
     const correo = await pool.query("SELECT contenido FROM infra.correo_salida WHERE id_cuenta=$1 AND clave LIKE $2",
       [alumno, `evento:${fixture.e}:operacion:%`]);
     assert.equal(correo.rows.map(f => descifrar(f.contenido)).filter(c => c.titulo === "Actividad cancelada").length, 1);
+    const avisoStaff=await pool.query(`SELECT referencia_destino FROM ticket_trade."Notificacion" WHERE id_cuenta_destinataria=1006 AND titulo='Actividad cancelada' AND mensaje LIKE '%Cancelar solo el primer taller%'`);
+    assert.equal(avisoStaff.rowCount,1);assert.equal(avisoStaff.rows[0].referencia_destino,'/staff');
+    const especiales=await pool.query('SELECT clave,contenido FROM infra.correo_salida WHERE clave LIKE $1',[`evento:${fixture.e}:operacion:%:invitado:%`]);
+    assert.equal(especiales.rowCount,1,'Dos boletos con el mismo correo producen un aviso y el asistente no recibe duplicado.');
+    const invitado=descifrar(especiales.rows[0].contenido);assert.equal(invitado.tipo,'aviso_invitado');assert.equal(invitado.correo,'invitada-sin-cuenta@example.invalid');assert.match(invitado.detalle,/Cancelar solo el primer taller/);
+    const {procesarCorreos}=await import('../backend/modulos/correos/servicio');const entregados:any[]=[];
+    await procesarCorreos(1,{sendMail:async(m:any)=>{entregados.push(m);return{accepted:[m.to],messageId:'cancelacion-invitado-local'};}} as any,especiales.rows[0].clave);
+    assert.equal(entregados.length,1);assert.equal(entregados[0].to,invitado.correo);assert.match(entregados[0].text,/Cancelar solo el primer taller/);
     const reservas = (
       await pool.query(
         'SELECT er.nombre FROM ticket_trade."Reservacion" r JOIN ticket_trade."EstadoReservacion" er USING(id_estado_reservacion) WHERE id_boleto_evento=$1 ORDER BY id_reservacion',

@@ -20,11 +20,12 @@ export function plantillaToken(
   nombre: string,
   recuperacion: boolean,
   url: string,
+  activacion = false,
 ): Mensaje {
-  const subject = recuperacion
+  const subject = activacion ? 'Activa tu cuenta de Ticket Trade' : recuperacion
     ? "Recupera tu contraseña de Ticket Trade"
     : "Confirma tu correo de Ticket Trade";
-  const intro = recuperacion
+  const intro = activacion ? 'Administración creó una cuenta para ti. Elige tu contraseña y confirma tu correo desde el siguiente enlace. Tu cuenta no tendrá permisos para organizar eventos hasta completar la verificación documental.' : recuperacion
     ? "Recibimos una solicitud para cambiar tu contraseña. Puedes elegir una nueva desde el siguiente enlace."
     : "Ya creaste tu cuenta. Confirma que este correo te pertenece para continuar en Ticket Trade.";
   const tiempo = recuperacion
@@ -38,7 +39,7 @@ export function plantillaToken(
       subject,
       nombre,
       `<p style="font-size:16px;line-height:1.7">${e(intro)}</p><p style="padding:16px;background:#f8f3f5;font-size:14px;line-height:1.7">${e(tiempo)}</p>`,
-      recuperacion ? "Elegir nueva contraseña" : "Confirmar mi correo",
+      activacion ? 'Crear mi contraseña' : recuperacion ? "Elegir nueva contraseña" : "Confirmar mi correo",
       url,
       "Si no hiciste esta solicitud, ignora este mensaje. Nunca te pediremos que respondas con tu contraseña.",
     ),

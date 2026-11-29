@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../ui/AvisoResultado";
 import { textoParaUsuario } from '../../utilidades/textoParaUsuario.js';
 import React from "react";
 import { ArrowRight, MapPin, ShieldCheck } from "lucide-react";
@@ -93,14 +94,7 @@ export function CambioRecintoActividad({
           </strong>
           <p className="mt-1 text-neutral-600">{listaRecintos.find(r => r.id === actividad.idRecinto)?.nombre}</p>
         </div>
-        {mensaje && (
-          <p
-            role="status"
-            className={`rounded-xl p-4 text-sm ${confirmado ? "bg-neutral-50 text-neutral-900" : "bg-rose-50 text-rose-900"}`}
-          >
-            {textoParaUsuario(mensaje)}
-          </p>
-        )}
+        {mensaje && <AvisoResultado titulo={confirmado ? "Cambio de recinto registrado" : "Revisa el cambio de recinto"} mensaje={mensaje} tipo={confirmado ? "exito" : "advertencia"} alCerrar={() => setMensaje('')}/>}
         {consulta === "cargando" && <p role="status">Consultando solicitudes…</p>}
         {consulta === "error" && <p role="alert">No se pudo consultar. Cierra la ventana y vuelve a intentarlo.</p>}
         {pendiente && !confirmado && (

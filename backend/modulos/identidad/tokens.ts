@@ -9,6 +9,7 @@ export async function crearToken(
   id: string,
   correo: string,
   proposito: string,
+  opciones: {activacion?: boolean} = {},
 ) {
   const token = crypto.randomBytes(32).toString("hex");
   await c.query(
@@ -27,6 +28,7 @@ export async function crearToken(
     token,
     correo,
     proposito,
+    ...(opciones.activacion ? {activacion:true} : {}),
   });
   return mostrarCodigos() ? token : undefined;
 }

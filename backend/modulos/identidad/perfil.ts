@@ -1,4 +1,5 @@
 import { pedirRestriccion, resolverRestriccion } from "./restricciones.js";
+import {routerAltas} from './altas.js';
 import { validarPeriodosIdentidad } from "../../../src/dominio/periodosIdentidad.js";
 import {presentacionCompartida,presentacionAutorizada,clavePresentacionValida,crearCookiePresentacion,nombreCookiePresentacion} from "./presentacion.js";
 import { Router } from "express";
@@ -20,7 +21,7 @@ routerPerfil.get(
     res.json({
       datos: p.rows.map((p) => ({
         ...p,
-        fuente: "Periodo configurado en PostgreSQL",
+        fuente: "Calendario académico institucional",
       })),
     });
   }),
@@ -36,7 +37,7 @@ routerPerfil.get(
     if (compartida ? !presentacionAutorizada(req) : !demoHabilitada()) return void res.json({ datos: [] });
     const r =
       await pool.query(`SELECT id_cuenta::text id,concat_ws(' ',nombres,primer_apellido) nombre,correo,correo_confirmado_en IS NOT NULL AS "correoConfirmado" FROM ticket_trade."Cuenta"
-    WHERE id_cuenta BETWEEN 1001 AND 1007 AND (correo LIKE 'cuenta%@example.invalid' OR correo='ltorres.demo@alumno.ipn.mx' OR correo LIKE 'tickettradescom+%@gmail.com') ORDER BY id_cuenta`);
+    WHERE (id_cuenta BETWEEN 1001 AND 1007 AND (correo LIKE 'cuenta%@example.invalid' OR correo='ltorres.demo@alumno.ipn.mx' OR correo LIKE 'tickettradescom+%@gmail.com')) OR correo IN ('tickettradescom+docente-redes@gmail.com','tickettradescom+docente-software@gmail.com','tickettradescom+vinculacion@gmail.com') ORDER BY id_cuenta`);
     res.set("Cache-Control","no-store").json({
       datos: await Promise.all(r.rows.map(async (r) => ({...await proyectarUsuario(r.id),...(compartida?{password:process.env.TT_PRESENTACION_PASSWORD}:{})}))),
     });
@@ -59,6 +60,8 @@ routerPerfil.post(
         req.body?.token,
         "Confirmación de correo",
       );
+      if ((await c.query('SELECT 1 FROM ticket_trade."Cuenta" WHERE id_cuenta=$1 AND contrasena_hash IS NULL',[t.id])).rowCount)
+        fallo('Esta cuenta necesita crear su contraseña. Abre el enlace de activación que envió Administración.',409);
       await c.query(
         `UPDATE ticket_trade."Cuenta" SET correo_confirmado_en=CURRENT_TIMESTAMP,
       id_estado_cuenta=CASE WHEN id_estado_cuenta=(SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Pendiente de activación')
@@ -329,7 +332,7 @@ routerPerfil.post(
         mensaje: "Periodos escolares guardados correctamente.",
         periodos: actualizados.rows.map((p) => ({
           ...p,
-          fuente: "Periodo configurado en PostgreSQL",
+          fuente: "Calendario académico institucional",
         })),
       },
     });
@@ -724,6 +727,44 @@ async function comprobarGestionStaff(c: Pick<typeof pool, "query">, actor: { id:
     fallo("Solo Administración o el organizador responsable puede gestionar el personal de acceso.", 403);
 }
 
+const inicioStaff = `SELECT min((a.fecha+a.hora_inicio) AT TIME ZONE 'America/Mexico_City') inicio FROM ticket_trade."Actividad" a JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad) WHERE a.id_evento=$1 AND ea.nombre<>'Cancelada'`;
+routerPerfil.post('/staff/:evento/invitaciones', exigirSesion, ruta(async(req,res)=>{
+  const evento=idEntero(req.params.evento), actor=res.locals.usuario;
+  const correo=texto(req.body?.correo,'el correo',320).toLowerCase();
+  await conTransaccion(async c=>{
+    await comprobarGestionStaff(c,actor,evento);
+    await c.query('SELECT id_evento FROM ticket_trade."Evento" WHERE id_evento=$1 FOR UPDATE',[evento]);
+    const inicio=(await c.query(inicioStaff,[evento])).rows[0]?.inicio;
+    const publicado=(await c.query(`SELECT 1 FROM ticket_trade."Evento" e JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento) WHERE e.id_evento=$1 AND ee.nombre='Publicado'`,[evento])).rowCount;
+    if(!publicado||!inicio||new Date(inicio).getTime()<=Date.now()) fallo('Invita al personal antes del inicio de un evento publicado.',409);
+    const cuenta=(await c.query(`SELECT c.id_cuenta::text id FROM ticket_trade."Cuenta" c JOIN ticket_trade."PerfilUsuario" p USING(id_cuenta) JOIN ticket_trade."EstadoCuenta" ec USING(id_estado_cuenta) WHERE lower(c.correo)=$1 AND ec.nombre='Activa' AND c.correo_confirmado_en IS NOT NULL`,[correo])).rows[0];
+    if(!cuenta) fallo('No se encontró una cuenta activa con ese correo confirmado.',422);
+    const previa=(await c.query(`SELECT ei.nombre estado FROM ticket_trade."InvitacionStaff" i JOIN ticket_trade."EstadoInvitacionStaff" ei USING(id_estado_invitacion_staff) WHERE i.id_evento=$1 AND i.id_cuenta_invitada=$2 ORDER BY i.id_invitacion_staff DESC LIMIT 1`,[evento,cuenta.id])).rows[0];
+    if(previa) fallo(previa.estado==='Aceptada'?'Esta persona ya aceptó; puedes asignarle el permiso en la lista.':'Esta persona ya recibió una invitación para este evento. Estado: '+previa.estado+'.',409);
+    await c.query(`INSERT INTO ticket_trade."InvitacionStaff"(id_evento,id_cuenta_invitada,id_estado_invitacion_staff,enviada_en) VALUES($1,$2,(SELECT id_estado_invitacion_staff FROM ticket_trade."EstadoInvitacionStaff" WHERE nombre='Pendiente'),clock_timestamp())`,[evento,cuenta.id]);
+    await encolarAviso(c,cuenta.id,'invitacion-staff:'+evento+':'+cuenta.id,'Invitación como personal de acceso','Te invitaron a registrar entradas de un evento. En Mi perfil puedes aceptar o rechazar la invitación.','/perfil');
+  });
+  res.status(201).json({datos:{mensaje:'Invitación enviada. La persona debe aceptarla desde Mi perfil.'}});
+}));
+routerPerfil.get('/invitaciones-staff',exigirSesion,ruta(async(_req,res)=>{
+  const r=await pool.query(`SELECT i.id_invitacion_staff::text id,e.titulo FROM ticket_trade."InvitacionStaff" i JOIN ticket_trade."EstadoInvitacionStaff" ei USING(id_estado_invitacion_staff) JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento) WHERE i.id_cuenta_invitada=$1 AND ei.nombre='Pendiente' AND ee.nombre='Publicado' AND (SELECT min((a.fecha+a.hora_inicio) AT TIME ZONE 'America/Mexico_City') FROM ticket_trade."Actividad" a JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad) WHERE a.id_evento=e.id_evento AND ea.nombre<>'Cancelada')>clock_timestamp() ORDER BY i.enviada_en DESC`,[res.locals.usuario.id]);
+  res.set('Cache-Control','no-store').json({datos:r.rows});
+}));
+routerPerfil.post('/invitaciones-staff/:id',exigirSesion,ruta(async(req,res)=>{
+  const id=idEntero(req.params.id), u=res.locals.usuario;
+  if(typeof req.body?.aceptar!=='boolean') fallo('Elige aceptar o rechazar la invitación.');
+  await conTransaccion(async c=>{
+    const i=(await c.query(`SELECT i.id_evento::text evento,ei.nombre estado,ee.nombre evento_estado FROM ticket_trade."InvitacionStaff" i JOIN ticket_trade."EstadoInvitacionStaff" ei USING(id_estado_invitacion_staff) JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento) WHERE i.id_invitacion_staff=$1 AND i.id_cuenta_invitada=$2 FOR UPDATE OF i,e`,[id,u.id])).rows[0];
+    if(!i) fallo('Invitación no encontrada.',404);
+    const inicio=(await c.query(inicioStaff,[i.evento])).rows[0]?.inicio;
+    if(i.estado!=='Pendiente'||i.evento_estado!=='Publicado'||!inicio||new Date(inicio).getTime()<=Date.now()) fallo('Esta invitación ya no está disponible.',409);
+    if(!u.correoConfirmado) fallo('Confirma tu correo antes de responder.',403);
+    await c.query(`UPDATE ticket_trade."InvitacionStaff" SET id_estado_invitacion_staff=(SELECT id_estado_invitacion_staff FROM ticket_trade."EstadoInvitacionStaff" WHERE nombre=$2) WHERE id_invitacion_staff=$1`,[id,req.body.aceptar?'Aceptada':'Rechazada']);
+    if(req.body.aceptar) await c.query(`INSERT INTO ticket_trade."StaffEvento"(id_evento,id_cuenta) VALUES($1,$2) ON CONFLICT DO NOTHING`,[i.evento,u.id]);
+  });
+  res.json({datos:{mensaje:req.body.aceptar?'Invitación aceptada. Ya puedes usar el perfil Personal de acceso para este evento.':'Invitación rechazada.'}});
+}));
+
 routerPerfil.get("/staff/:evento", exigirSesion, ruta(async (req, res) => {
   const evento = idEntero(req.params.evento);
   await comprobarGestionStaff(pool, res.locals.usuario, evento);
@@ -781,3 +822,4 @@ routerPerfil.post("/usuarios/:id/restricciones/resolucion", exigirSesion, ruta(a
   await resolverRestriccion(res.locals.usuario, idEntero(req.params.id), req.body || {});
   res.json({ datos: { mensaje: "Decisión de restricción guardada." } });
 }));
+routerPerfil.use(routerAltas);

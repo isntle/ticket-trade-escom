@@ -3,7 +3,8 @@ import { Router } from "express";
 import { conTransaccion } from "../../bd/pool.js";
 import { fallo, ruta, idEntero, texto } from "../../comun/http.js";
 import { versionEvento } from "./version.js";
-import { encolarAviso, registrarAvisoBandeja } from "../correos/avisos.js";
+import {huella} from '../../comun/seguridad.js';
+import { encolarAviso, encolarAvisoInvitado, registrarAvisoBandeja } from "../correos/avisos.js";
 import { comprobarArchivo } from "../archivos/rutas.js";
 import type { PoolClient } from "pg";
 import { revisarDisponibilidadServidor, exigirPropuestaSinCruces } from "./disponibilidad.js";
@@ -92,8 +93,9 @@ async function registrar(
   operacion: string,
   antes: any,
   despues: any,
-  personas: { id: string }[],
+  personas: { id: string; referencia?: string }[],
   mensajeCancelacion?: string,
+  invitados: {correo:string;nombre:string}[] = [],
 ) {
   const detalle = {
     fecha: new Date().toISOString(),
@@ -124,7 +126,7 @@ async function registrar(
   );
   for (const persona of personas) {
     const tipo = `evento:${e.id_evento}:operacion:${r.rows[0].id}`;
-    const referencia = "/mis-reservaciones";
+    const referencia = persona.referencia || "/mis-reservaciones";
     if (mensajeCancelacion)
       await registrarAvisoBandeja(c, {
         destinatario: persona.id, tipo, titulo: operacion,
@@ -132,6 +134,9 @@ async function registrar(
       });
     await encolarAviso(c, persona.id, `${tipo}:${persona.id}`, operacion,
       mensajeCancelacion ?? `${e.titulo}. ${motivo}`, referencia);
+  }
+  for (const invitado of invitados) {
+    await encolarAvisoInvitado(c, String(e.id_cuenta_organizadora), `evento:${e.id_evento}:operacion:${r.rows[0].id}:invitado:${huella(invitado.correo)}`, invitado.correo, invitado.nombre, operacion, mensajeCancelacion || `${e.titulo}. ${motivo}`, '/eventos');
   }
 }
 routerEventos.post(
@@ -155,6 +160,24 @@ routerEventos.post(
         fallo("Actividad no disponible.", 409);
       await proteger(c, objetivo);
       const personas = await audiencia(c, objetivo);
+      const invitados: {correo:string;nombre:string}[] = [];
+      if (!b.retirar) {
+        const staff = await c.query(`SELECT id_cuenta::text id FROM ticket_trade."StaffEvento" WHERE id_evento=$1`, [id]);
+        const conocidos = new Set(personas.map(p => p.id));
+        for (const p of staff.rows) if (!conocidos.has(p.id)) {personas.push({...p,referencia:'/staff'});conocidos.add(p.id);}
+        const especiales = await c.query(`SELECT DISTINCT ON(lower(bd.correo_destino)) lower(bd.correo_destino) correo,bd.nombre_titular nombre,cu.id_cuenta::text cuenta,cu.correo_confirmado_en
+          FROM ticket_trade."BoletoEspecial" be JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo)
+          JOIN infra.boleto_especial_detalle bd USING(id_boleto_especial)
+          LEFT JOIN ticket_trade."Cuenta" cu ON lower(cu.correo)=lower(bd.correo_destino)
+          WHERE cp.id_actividad=ANY($1::bigint[]) AND be.invalidado_en IS NULL ORDER BY lower(bd.correo_destino),be.id_boleto_especial`, [objetivo]);
+        for (const invitado of especiales.rows) {
+          if (invitado.cuenta) {
+            if (!conocidos.has(invitado.cuenta)) {personas.push({id:invitado.cuenta,referencia:'/eventos'});conocidos.add(invitado.cuenta);}
+            // Un invitado recibe el aviso aunque aún no tenga el correo de su cuenta confirmado.
+            if (!invitado.correo_confirmado_en) invitados.push(invitado);
+          } else invitados.push(invitado);
+        }
+      }
       const cancelacionTotal = a.filter(x => x.estado !== "Cancelada").length === objetivo.length;
       if (!b.retirar && (await c.query("SELECT to_regclass('infra.intencion_asistencia') IS NOT NULL existe")).rows[0].existe) {
         const intenciones = await c.query(
@@ -229,6 +252,7 @@ routerEventos.post(
         b.retirar ? undefined : cancelacionTotal
           ? `Se canceló el evento «${e.titulo}». ${motivo}`
           : `Se canceló «${a.find(x => x.id === objetivo[0]).nombre}», actividad de «${e.titulo}». ${motivo}`,
+        invitados,
       );
       return b.retirar ? 0 : personas.length;
     });

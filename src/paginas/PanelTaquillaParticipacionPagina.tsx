@@ -1,3 +1,4 @@
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { modalidadActividad, nombreActividad, accesoMixto } from '../dominio/actividades';
 import { volverASeccion } from '../dominio/navegacion';
@@ -558,7 +559,7 @@ export const PanelTaquillaParticipacionPagina: React.FC<PropiedadesPanelTaquilla
             </span>
           </div>
         </div>
-        {errorExportacion && <p role="alert" className="mt-2 text-sm text-neutral-700">No se pudo descargar el archivo. Vuelve a intentar.</p>}
+        {errorExportacion && <AvisoResultado titulo="No se pudo descargar el reporte" mensaje="No se pudo generar o descargar el archivo. Revisa tu conexión y vuelve a intentar." tipo="error" alCerrar={() => setErrorExportacion(false)}/>}
         <p id="filtros-exportacion-csv" className="mt-2 text-xs text-neutral-600">
           {participantes.length ? (
             <><strong>{participantes.length} {participantes.length === 1 ? "autorización" : "autorizaciones"} · {accesos} {accesos === 1 ? "acceso registrado" : "accesos registrados"}.</strong> La descarga usa los filtros de actividad, periodo y modalidad. Una persona puede aparecer en varias actividades.</>

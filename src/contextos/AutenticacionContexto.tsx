@@ -1019,9 +1019,11 @@ function usarIdentidad() {
     cambiarRolActivo: (rol: RolUsuario) => {
       if (activa()?.roles.includes(rol)) ponerRol(rol);
     },
-    cambiarUsuario: (id: string) => {
+    cambiarUsuario: async (id: string) => {
       const u = cuentasRef.current.find((c) => c.id === id);
-      if (modoDemostracionActivo() && u?.estaActivo) entrar(u);
+      if (!modoDemostracionActivo() || !u?.estaActivo) return {exito:false, mensaje:"Esta cuenta no está disponible para la presentación."};
+      entrar(u);
+      return {exito:true, mensaje:"Cuenta seleccionada."};
     },
     tieneRol: (rol: RolUsuario) => !!activa()?.roles.includes(rol),
     iniciarSesion,

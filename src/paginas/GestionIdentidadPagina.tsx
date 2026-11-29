@@ -1,4 +1,7 @@
+import { CalendarioAcademicoIPN } from "../componentes/recintos/CalendarioAcademicoIPN";
 import { useNotificaciones } from "../contextos/NotificacionesContexto";
+import {InvitacionesStaff} from '../componentes/usuarios/InvitacionesStaff';
+import {estadoExpedienteLegible as estadoLegible} from '../utilidades/estadoExpediente';
 import { filtrarPorTituloYEstado, ordenarEventosOrganizador, nombreEstadoOrganizador } from "../dominio/filtrosOrganizador";
 import { fechaLegible } from "../dominio/presentacionActividad";
 import { modalidadActividad } from "../dominio/actividades";
@@ -35,15 +38,6 @@ const primario =
 const campo =
   "mt-1 w-full rounded-xl border border-neutral-300 bg-white p-2.5 text-sm";
 const estado = (s?: string) => (s || "sin_enviar").replaceAll("_", " ");
-const ETIQUETAS_ESTADO: Record<string, string> = {
-  sin_enviar: "Sin enviar",
-  en_revision: "En revisión",
-  requiere_correccion: "Corrección solicitada",
-  aprobado: "Aprobado",
-  rechazado: "Rechazado",
-  revocado: "Verificación revocada",
-};
-const estadoLegible = (s?: string) => ETIQUETAS_ESTADO[s || "sin_enviar"] || estado(s);
 const PRESENTACION_ESTADO = {
   sin_enviar: { clase: "border-neutral-300 bg-neutral-100 text-neutral-700", Icono: CircleHelp },
   en_revision: { clase: "border-sky-200 bg-sky-50 text-sky-800", Icono: Clock3 },
@@ -96,10 +90,11 @@ export function GestionIdentidadPagina({
   const [archivos, setArchivos] = useState<DocumentoIdentidad[]>([]);
   const [ocupado, setOcupado] = useState(false);
   const operacionExpediente = useRef(false);
-  const errorEnvio = useRef<HTMLParagraphElement>(null);
-  const [errorExpediente, setErrorExpediente] = useState("");
   const [mensaje, setMensaje] = useState("");
   const { mostrarNotificacion } = useNotificaciones();
+  const setErrorExpediente = (mensaje: string, tipo: "advertencia" | "error" = "advertencia") => {
+    if (mensaje) mostrarNotificacion(tipo === "error" ? "No se pudo enviar el expediente" : "Completa tu expediente", mensaje, tipo);
+  };
   const [seleccion, setSeleccion] = useState<{
     id: string;
     version: number;
@@ -240,9 +235,6 @@ export function GestionIdentidadPagina({
   const expedientesVisibles = (apartado === "pendientes" ? expedientesPendientes : expedientesHistorial).filter((u) =>
     (u.nombre + u.correo).toLocaleLowerCase().includes(filtro.trim().toLocaleLowerCase()),
   );
-  useEffect(() => {
-    if (errorExpediente) errorEnvio.current?.focus();
-  }, [errorExpediente]);
   const agregar = async (files: File[]) => {
     if (!files.length || operacionExpediente.current) return;
     setErrorExpediente("");
@@ -278,7 +270,8 @@ export function GestionIdentidadPagina({
         });
       }
       if (nuevos.length) setArchivos(prev => [...prev, ...nuevos]);
-      setMensaje(nuevos.length ? "PDF adjunto. Completa su fecha de emisión y los datos solicitados para enviar el expediente." : "");
+      setMensaje("");
+      if (nuevos.length) mostrarNotificacion("PDF adjunto", "Completa su fecha de emisión y los datos solicitados para enviar el expediente.", "exito");
       setErrorExpediente(errores.join("\n"));
     } finally {
       operacionExpediente.current = false;
@@ -290,21 +283,21 @@ export function GestionIdentidadPagina({
     const faltante = impedimentoVerificacion(cuenta, auth.periodosIdentidad) ||
       (!motivoSolicitud.trim() ? "Escribe el motivo por el que solicitas la verificación." : undefined) ||
       validarExpedienteIdentidad(cuenta, archivos);
-    if (faltante) { setErrorExpediente(faltante); errorEnvio.current?.focus(); return; }
+    if (faltante) { setErrorExpediente(faltante); return; }
     operacionExpediente.current = true;
     setOcupado(true);
     setErrorExpediente("");
     try {
       const respuesta = await auth.enviarExpediente(cuenta.id, archivos, cuenta.versionIdentidad || 0, motivoSolicitud.trim());
       if (!respuesta.exito) {
-        setErrorExpediente(respuesta.mensaje || "No se pudo enviar el expediente. Inténtalo de nuevo.");
+        setErrorExpediente(respuesta.mensaje || "No se pudo enviar el expediente. Inténtalo de nuevo.", "error");
         return;
       }
 
       setMensaje("");
       mostrarNotificacion("Expediente enviado", "Subdirección recibió tus documentos para revisión. Puedes consultar el resultado en Mi expediente.", "exito");
     } catch (error) {
-      setErrorExpediente(error instanceof Error ? error.message : "No se pudo confirmar el envío.");
+      setErrorExpediente(error instanceof Error ? error.message : "No se pudo confirmar el envío.", "error");
     } finally {
       operacionExpediente.current = false;
       setOcupado(false);
@@ -404,14 +397,13 @@ export function GestionIdentidadPagina({
           ? (admin ? "Personal de acceso por evento" : "Personal de acceso de mis eventos")
           : "Restricciones para solicitar eventos";
   return (
-    <section className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6">
+    <section className={`mx-auto ${vista === "expediente" ? "max-w-3xl" : "max-w-6xl"} space-y-5 px-4 py-8 sm:px-6`}>
       <BotonRegresar destino={vista === "expediente" ? "Volver a mi perfil" : admin ? "Volver a Administración" : subdireccion ? "Volver a Subdirección" : vista === "staff" ? "Volver a mis eventos y solicitudes" : "Volver a mi perfil"} alVolver={() => navigate(volverASeccion(regreso))} />
       <header>
         <FileCheck2 className="mb-3 text-[#7a132b]" />
-        <p className="text-xs font-bold uppercase text-[#7a132b]">
-          Identidad y perfiles
-        </p>
+        {vista !== "expediente" && <p className="text-xs font-bold uppercase text-[#7a132b]">Identidad y perfiles</p>}
         <h1 className="text-3xl font-black">{titulo}</h1>
+        {vista === "expediente" && <p className="mt-2 text-sm leading-6 text-neutral-600">{cuenta.esVerificado ? "Consulta la vigencia y el historial de la verificación de tu cuenta." : "Solicita la verificación de tu cuenta para organizar eventos. Completa tus datos, adjunta la documentación y envíala a Subdirección."}</p>}
       </header>
       {mensaje && (
         <p
@@ -426,10 +418,19 @@ export function GestionIdentidadPagina({
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-semibold">Estado:</span>
             <InsigniaEstado valor={cuenta.estadoExpediente || (cuenta.esVerificado ? "aprobado" : undefined)} />
-            <span className="text-neutral-600">Versión {cuenta.versionIdentidad || 0}</span>
             {cuenta.verificacionHasta && <span className="text-neutral-600">Válido hasta {fechaLegible(cuenta.verificacionHasta)}</span>}
           </div>
-          <div className="rounded-xl bg-neutral-50 p-4 text-sm"><strong>{cuenta.nombre}</strong><p>{cuenta.correo} · {cuenta.afiliacion}</p><p>{cuenta.boleta ? 'Boleta: '+cuenta.boleta : cuenta.afiliacion==='externo' ? [cuenta.nombreOrganizacion,cuenta.puestoContacto].filter(Boolean).join(' · ') : 'Número de empleado: '+(cuenta.numeroEmpleado||'Pendiente')}</p><button className="mt-2 font-semibold text-[#7a132b] underline" onClick={()=>navigate('/perfil')}>Revisar datos de mi perfil</button>{periodoIdentidadActual(auth.periodosIdentidad)&&<p className="mt-2">Periodo {periodoIdentidadActual(auth.periodosIdentidad)!.id} · Envíos: {intentosPeriodo(cuenta,periodoIdentidadActual(auth.periodosIdentidad)!)} de 3 · Rechazos: {rechazosPeriodo(cuenta,periodoIdentidadActual(auth.periodosIdentidad)!)}</p>}</div>
+          <section className="rounded-2xl border border-neutral-200 p-4 text-sm sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="font-bold">Datos de tu cuenta</h2><p className="mt-1 text-neutral-600">{afiliacionLegible(cuenta.afiliacion)}</p></div>
+              <button type="button" className="font-semibold text-[#7a132b] underline" onClick={()=>navigate('/perfil')}>Editar mis datos</button>
+            </div>
+            <p className="mt-4 font-semibold">{cuenta.nombre}</p>
+            <p className="break-all text-neutral-600">{cuenta.correo}</p>
+            {cuenta.boleta && <p className="mt-2">Boleta {cuenta.boleta}</p>}
+            {cuenta.afiliacion==='externo' ? <p className="mt-2">{[cuenta.nombreOrganizacion,cuenta.puestoContacto].filter(Boolean).join(' · ') || 'Completa la entidad y tu cargo antes de enviar.'}</p> : cuenta.afiliacion!=='alumno' && <p className="mt-2">Número de empleado {cuenta.numeroEmpleado || 'pendiente de registrar'}</p>}
+            {periodoIdentidadActual(auth.periodosIdentidad) && <p className="mt-4 border-t border-neutral-100 pt-3 text-xs text-neutral-500">Periodo {periodoIdentidadActual(auth.periodosIdentidad)!.id} · Solicitudes enviadas {intentosPeriodo(cuenta,periodoIdentidadActual(auth.periodosIdentidad)!)} de 3</p>}
+          </section>
           {cuenta.afiliacion==='profesor' && <form className="rounded-xl bg-neutral-50 p-4" onSubmit={async e=>{e.preventDefault();const datos=new FormData(e.currentTarget);resultado((await auth.actualizarPerfil(cuenta.id,{numeroEmpleado:String(datos.get('numeroEmpleado')||'').trim()},cuenta.versionIdentidad||0)));}}><label className="block text-sm font-semibold">Número de empleado<input name="numeroEmpleado" required defaultValue={cuenta.numeroEmpleado||''} className={campo}/></label><button type="submit" className={boton+" mt-3"}>Guardar número de empleado</button></form>}
           {cuenta.afiliacion==='externo' && <form className="rounded-xl bg-neutral-50 p-4" onSubmit={async e=>{e.preventDefault();const datos=new FormData(e.currentTarget);resultado((await auth.actualizarPerfil(cuenta.id,{nombreOrganizacion:String(datos.get('nombreOrganizacion')||'').trim(),puestoContacto:String(datos.get('puestoContacto')||'').trim()},cuenta.versionIdentidad||0)));}}><label className="block text-sm font-semibold">Entidad<input name="nombreOrganizacion" required defaultValue={cuenta.nombreOrganizacion||''} className={campo}/></label><label className="mt-3 block text-sm font-semibold">Cargo o relación de representación<input name="puestoContacto" required defaultValue={cuenta.puestoContacto||''} className={campo}/></label><button type="submit" className={boton+" mt-3"}>Guardar datos de la entidad</button></form>}
           {(cuenta.estadoExpediente === "requiere_correccion" || cuenta.estadoExpediente === "rechazado") && (
@@ -454,9 +455,17 @@ export function GestionIdentidadPagina({
             <p className="text-sm"><strong>Observaciones:</strong> {cuenta.motivoExpediente}</p>
           )}
           <p className="text-sm">
-            Solo tú, Subdirección y Administración pueden consultar estos documentos para evaluar tu verificación. En cuentas de prueba, usa documentos ficticios.
+            Tus documentos son privados. Solo tú, Subdirección y Administración pueden consultarlos para gestionar tu verificación.
           </p>
-          {cuenta.correoConfirmado !== true ? (
+          {cuenta.esVerificado ? (
+            <>
+              <section role="status" className="flex gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+                <CircleCheck size={20} className="shrink-0" aria-hidden="true"/>
+                <div><h2 className="font-bold">Tu cuenta está verificada</h2><p>Puedes solicitar eventos. Cuando termine la vigencia podrás enviar un nuevo expediente para renovar tu verificación.</p></div>
+              </section>
+              {listadoArchivos(cuenta)}
+            </>
+          ) : cuenta.correoConfirmado !== true ? (
             <button
               className={primario}
               onClick={() => navigate("/confirmar-correo")}
@@ -474,25 +483,26 @@ export function GestionIdentidadPagina({
           ) : (
             <>
               {impedimentoEnvio && <p role="status" className="rounded-xl bg-amber-50 p-4 text-sm">{impedimentoEnvio}</p>}
-              {errorExpediente && <p ref={errorEnvio} tabIndex={-1} role="alert" className="whitespace-pre-line break-words rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{textoParaUsuario(errorExpediente)}</p>}
-              <p className="text-sm">
-                Estudiante: constancia o comprobante de horario del periodo actual. Personal: comprobante
-                de adscripción y número de empleado declarado.
-                Representante externo: entidad, cargo, documento de existencia y
-                representación vigente. Las evidencias de adscripción y
-                representación deben tener hasta seis meses, salvo otra vigencia
-                expresa.
-              </p>
-              <label className="block text-sm font-bold">¿Por qué solicitas la verificación?<textarea required className={campo} value={motivoSolicitud} onChange={e=>{setMotivoSolicitud(e.target.value);}}/></label>
+              <section className="rounded-2xl bg-neutral-50 p-4 text-sm sm:p-5">
+                <h2 className="font-bold">Documentos que necesitas</h2>
+                <p className="mt-2 leading-6 text-neutral-600">{cuenta.afiliacion === "alumno"
+                  ? "Adjunta una constancia de estudios o un comprobante de horario del periodo actual. Indica la fecha de emisión, el periodo escolar y confirma que sigue vigente."
+                  : cuenta.afiliacion === "externo"
+                    ? "Adjunta dos PDF distintos: uno que acredite la existencia de la entidad y otro que acredite tu representación. Registra la entidad y tu cargo. La representación debe tener hasta seis meses de antigüedad o indicar otra vigencia."
+                    : "Adjunta un comprobante de adscripción y registra tu número de empleado. El comprobante debe tener hasta seis meses de antigüedad o indicar otra vigencia."}</p>
+                <p className="mt-3 text-xs text-neutral-500">Formato PDF. Máximo 10 MiB por archivo. Subdirección revisará la documentación al recibirla.</p>
+              </section>
+              <label className="block text-sm font-bold">¿Por qué solicitas la verificación?<textarea required rows={3} placeholder="Por ejemplo, coordinar un taller o un encuentro académico." className={campo} value={motivoSolicitud} onChange={e=>{setMotivoSolicitud(e.target.value);}}/></label>
               <label className="flex cursor-pointer flex-wrap items-center gap-3 rounded-2xl border border-dashed border-[#7a132b]/40 bg-[#7a132b]/5 p-4 text-sm focus-within:ring-2 focus-within:ring-[#7a132b]">
                 <UploadCloud size={24} className="text-[#7a132b]" aria-hidden="true" />
                 <span className="min-w-0 flex-1"><span className="block font-bold">Adjuntar PDF</span><span className="text-neutral-700">{archivos.length} de {limiteDocumentos} archivos. Hasta 10 MiB por PDF.</span></span>
+                <span aria-hidden="true" className="rounded-lg bg-[#7a132b] px-3 py-2 font-semibold text-white">Elegir PDF</span>
                 <input
                   disabled={ocupado}
                   type="file"
                   multiple={limiteDocumentos > 1}
                   accept=".pdf,application/pdf"
-                  className="max-w-full text-sm file:mr-2 file:rounded-lg file:border-0 file:bg-[#7a132b] file:px-3 file:py-2 file:font-semibold file:text-white"
+                  className="sr-only"
                   onChange={async (e) => {
                     const entrada = e.currentTarget;
                     await agregar(Array.from(entrada.files || []));
@@ -610,11 +620,13 @@ export function GestionIdentidadPagina({
               </div>
             </>
           )}
-          <p className="text-xs text-neutral-500">
-            {apiActiva ? 'Tus documentos se guardan de forma privada. Envía el expediente para que Subdirección lo revise.' : 'Archivos conservados en este navegador. El almacenamiento privado compartido y la entrega real de correo requieren servidor.'}
-          </p>
-          {new URLSearchParams(window.location.search).get('continuar')==='/solicitar-evento' && <button className={primario} onClick={()=>navigate('/solicitar-evento')}>{cuenta.esVerificado?'Continuar con mi solicitud de evento':'Volver a solicitar evento'}</button>}
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center">
+          <CalendarioAcademicoIPN/>
+          {cuenta.esVerificado && new URLSearchParams(window.location.search).get('continuar')==='/solicitar-evento' && <button className={primario} onClick={()=>navigate('/solicitar-evento')}>Continuar con mi solicitud de evento</button>}
+          </div>
+          {!apiActiva && <p className="text-xs text-neutral-500">Archivos conservados en este navegador. El almacenamiento privado compartido y la entrega real de correo requieren servidor.</p>}
           <h2 className="font-bold">Historial del expediente</h2>
+          {!cuenta.historialExpediente?.length && <p className="text-sm text-neutral-500">Aquí aparecerán los envíos y las respuestas de Subdirección.</p>}
           {cuenta.historialExpediente?.map((h, i) => (
             <div key={i} className="rounded-xl border p-3 text-sm">
               <p>
@@ -1053,6 +1065,7 @@ export function GestionIdentidadPagina({
             {!evento && <p className="text-sm text-neutral-600">Elige un evento para consultar o cambiar las asignaciones.</p>}
             {evento && <>
               <p className="text-sm font-semibold">{evento.titulo}</p>
+              {apiActiva && <InvitacionesStaff key={evento.id} evento={evento.id}/>}
               <p className="text-sm text-neutral-600">{apiActiva
                 ? "Para asignar el permiso, la cuenta debe tener el correo confirmado y haber aceptado la invitación del evento."
                 : "Puedes asignar cuentas activas con correo confirmado."}</p>

@@ -4,7 +4,7 @@ export const ZOOM_MINIMO_MANUAL = 0.7;
 export const PASO_ZOOM = 0.15;
 /** Límites del ajuste automático: reconocible en pantallas chicas y sin exagerar en monitores anchos. */
 export const ESCALA_MINIMA_AJUSTE = 0.3;
-export const ESCALA_MAXIMA_AJUSTE = 1.5;
+export const ESCALA_MAXIMA_AJUSTE = 1.05;
 
 const redondear = (valor: number) => Number(valor.toFixed(2));
 

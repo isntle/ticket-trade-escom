@@ -1,4 +1,5 @@
-import { textoParaUsuario } from '../../utilidades/textoParaUsuario.js';
+import { useNotificaciones } from '../../contextos/NotificacionesContexto';
+import { Plus, CalendarDays, MapPin, Clock3 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { interfazSolicitada } from '../../dominio/pantallasDocumentacion';
 import { useDatos, type RevisionBloqueo } from '../../contextos/DatosContexto';
@@ -8,6 +9,9 @@ import { fechaHoyMexico, inicioEnMexico } from '../../dominio/solicitudes';
 import type { BloqueoRecinto } from '../../tipos';
 import type { PropuestaBloqueo } from '../../dominio/bloqueos';
 
+const campo = 'mt-1 block w-full min-w-0 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:border-[#7a132b] focus:outline-none focus:ring-2 focus:ring-[#7a132b]/15';
+const boton = 'inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-800 transition-colors hover:border-[#7a132b]/40 hover:bg-[#7a132b]/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a132b] disabled:opacity-50';
+const primario = 'inline-flex items-center justify-center gap-2 rounded-xl bg-[#7a132b] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#630f23] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a132b] disabled:opacity-50';
 const tipos = ['Institucional', 'Mantenimiento', 'Fuera de servicio'] as const;
 export function GestionBloqueos({ navigate }: { navigate: (ruta: string) => void }) {
   const { listaBloqueos, listaEventos, listaRecintos, agendaRemota, revisarBloqueoInstitucional, guardarBloqueoInstitucional, cancelarBloqueoInstitucional } = useDatos();
@@ -16,7 +20,10 @@ export function GestionBloqueos({ navigate }: { navigate: (ruta: string) => void
   const permitidos = tipos.filter(puedeTipo);
   const [detalle, setDetalle] = useState<string | null>(null), [edicion, setEdicion] = useState<PropuestaBloqueo | null>(null);
   const [idEdicion, setIdEdicion] = useState<string>(), [version, setVersion] = useState<number>();
-  const [revision, setRevision] = useState<RevisionBloqueo | null>(null), [error, setError] = useState(''), [mensaje, setMensaje] = useState('');
+  const [revision, setRevision] = useState<RevisionBloqueo | null>(null);
+  const { mostrarNotificacion } = useNotificaciones();
+  const setError = (mensaje: string) => { if (mensaje) mostrarNotificacion('No se pudo completar el bloqueo', mensaje, 'error'); };
+  const setMensaje = (mensaje: string) => { if (mensaje) mostrarNotificacion('Bloqueo actualizado', mensaje, 'exito'); };
   const [motivo, setMotivo] = useState(''), [cancelando, setCancelando] = useState(false), [ocupado, setOcupado] = useState(false);
   const [filtro, setFiltro] = useState(''), [estado, setEstado] = useState('todos'), [desde, setDesde] = useState(''), [hasta, setHasta] = useState('');
   const pendiente = useRef(false);
@@ -57,7 +64,7 @@ export function GestionBloqueos({ navigate }: { navigate: (ruta: string) => void
     const r = await guardarBloqueoInstitucional(edicion, idEdicion, version, revision.firma);
     if (!r.exito) { setError(r.error || 'No se pudo guardar el bloqueo.'); setRevision(null); return; }
     setEdicion(null); setRevision(null); setDetalle(r.id || null); setVersion(r.version);
-    setMensaje(r.advertencia || (agendaRemota ? 'El servidor guardó el bloqueo.' : 'Bloqueo guardado en este navegador.'));
+    setMensaje(r.advertencia || (agendaRemota ? 'El bloqueo quedó registrado y la agenda se actualizó.' : 'Bloqueo guardado en este navegador.'));
   });
   const cancelar = () => ejecutar(async () => {
     if (!b) return;
@@ -67,28 +74,34 @@ export function GestionBloqueos({ navigate }: { navigate: (ruta: string) => void
     setMensaje(r.advertencia || 'Se guardó el cierre del bloqueo. Las actividades suspendidas siguen pendientes de resolución.');
   });
   const filtrados = listaBloqueos.filter(b => (estado === 'todos' || (b.estado || 'activo') === estado) &&
-    (!desde || b.estado !== 'cancelado' && b.requiereCierre || (b.fechaFin || b.fechaInicio) >= desde) && (!hasta || b.fechaInicio <= hasta) &&
+    (!desde || (b.estado !== 'cancelado' && b.requiereCierre) || (b.fechaFin || b.fechaInicio) >= desde) && (!hasta || b.fechaInicio <= hasta) &&
     `${b.titulo} ${b.motivo} ${textoRecintos(b)}`.toLowerCase().includes(filtro.toLowerCase()));
 
-  return <section className="rounded-2xl border bg-white p-5 space-y-4" aria-busy={ocupado}>
-    <header className="flex flex-wrap justify-between gap-3"><div><h2 className="text-xl font-bold">Bloqueos de recintos</h2><p className="text-sm">Consulta el periodo, las afectaciones y el historial de cada bloqueo.</p></div>
-      {!!permitidos.length && <button disabled={ocupado} className="rounded-xl border px-4 py-2 font-bold disabled:opacity-50" onClick={() => abrir()}>Registrar bloqueo</button>}
+  const fechaBonita = (fecha: string) => new Intl.DateTimeFormat('es-MX', {day:'numeric',month:'short',year:'numeric',timeZone:'America/Mexico_City'}).format(new Date(fecha + 'T12:00:00-06:00'));
+  const rangoInvalido = Boolean(desde && hasta && desde > hasta);
+  return <section className="space-y-5" aria-busy={ocupado}>
+    <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6">
+      <div className="max-w-2xl"><h2 className="text-xl font-bold tracking-tight">Bloqueos y mantenimiento</h2><p className="mt-2 text-sm leading-6 text-neutral-600">Consulta qué recintos no están disponibles, revisa las actividades afectadas y registra el cierre cuando termine el trabajo.</p></div>
+      {!!permitidos.length && <button type="button" disabled={ocupado} className={primario} onClick={() => abrir()}><Plus size={17} aria-hidden="true"/>Registrar bloqueo</button>}
+      <p className="w-full border-t border-neutral-100 pt-4 text-sm text-neutral-500">Administración registra mantenimiento y recintos fuera de servicio. Subdirección registra bloqueos institucionales.</p>
     </header>
-    <p className="text-sm text-neutral-600">Subdirección gestiona bloqueos institucionales. Administración gestiona mantenimiento y fuera de servicio. Las clases son informativas y se conservan en la agenda.</p>
-    <div className="flex flex-wrap gap-3">
-      <input className="rounded border p-2" aria-label="Buscar bloqueo" placeholder="Buscar bloqueo o motivo" value={filtro} onChange={e => setFiltro(e.target.value)} />
-      <select aria-label="Estado del bloqueo" value={estado} onChange={e => setEstado(e.target.value)}><option value="todos">Todos los estados</option><option value="activo">Activos</option><option value="cancelado">Cancelados o finalizados</option></select>
-      <label>Desde<input type="date" value={desde} onChange={e => setDesde(e.target.value)} /></label><label>Hasta<input type="date" value={hasta} onChange={e => setHasta(e.target.value)} /></label>
+    <div className="grid gap-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
+      <label className="text-sm font-semibold">Buscar bloqueo<input className={campo} placeholder="Título, motivo o recinto" value={filtro} onChange={e => setFiltro(e.target.value)} /></label>
+      <label className="text-sm font-semibold">Estado<select className={campo} value={estado} onChange={e => setEstado(e.target.value)}><option value="todos">Todos los estados</option><option value="activo">Activos y programados</option><option value="cancelado">Cancelados o finalizados</option></select></label>
+      <label className="text-sm font-semibold">Desde<input className={campo} type="date" value={desde} max={hasta || undefined} onChange={e => setDesde(e.target.value)} /></label>
+      <label className="text-sm font-semibold">Hasta<input className={campo} type="date" value={hasta} min={desde || undefined} onChange={e => setHasta(e.target.value)} /></label>
+      {rangoInvalido && <p role="alert" className="text-sm text-rose-700 sm:col-span-2 lg:col-span-4">La fecha inicial debe ser anterior o igual a la fecha final.</p>}
     </div>
-    {!filtrados.length && <p className="rounded-xl border border-dashed p-5 text-neutral-600">No hay bloqueos para los filtros seleccionados.</p>}
-    {filtrados.map(b => <article key={b.id} className="rounded-xl border p-4">
-      <h3 className="font-bold">{b.titulo} · {b.estado === 'cancelado' ? 'Cancelado o finalizado' : 'Activo'}</h3>
-      <p>{b.tipo} · {textoRecintos(b)}</p><p>{periodo(b)}</p><p>{b.motivo}</p>
-      {b.requiereCierre && b.estado !== 'cancelado' && <p className="mt-2 text-sm text-amber-800">El fin previsto no libera el recinto. Se necesita cancelar o finalizar el bloqueo.</p>}
-      <button disabled={ocupado} className="mt-3 rounded border px-3 py-2" onClick={() => { setDetalle(b.id); setVersion(b.version || 1); setError(''); setCancelando(false); }}>Ver detalle del bloqueo</button>
+    <div className="flex items-center justify-between gap-3 px-1"><p className="text-sm text-neutral-500">{filtrados.length} {filtrados.length === 1 ? 'bloqueo encontrado' : 'bloqueos encontrados'}</p>{(filtro || estado !== 'todos' || desde || hasta) && <button type="button" className="text-sm font-semibold text-[#7a132b] underline underline-offset-4" onClick={() => {setFiltro('');setEstado('todos');setDesde('');setHasta('');}}>Limpiar filtros</button>}</div>
+    {!filtrados.length && <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-8 text-center"><CalendarDays className="mx-auto mb-3 text-neutral-400" aria-hidden="true"/><h3 className="font-semibold">No hay bloqueos para estos filtros</h3><p className="mt-2 text-sm text-neutral-500">Cambia las fechas o el estado para consultar otros registros.</p></div>}
+    {[...filtrados].sort((a,b) => Number(a.estado === 'cancelado')-Number(b.estado === 'cancelado') || b.fechaInicio.localeCompare(a.fechaInicio)).map(b => <article key={b.id} className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-bold">{b.titulo}</h3><span className={`rounded-full px-3 py-1 text-xs font-semibold ${b.estado === 'cancelado' ? 'bg-neutral-100 text-neutral-600' : 'bg-[#7a132b]/[0.07] text-[#7a132b]'}`}>{b.estado === 'cancelado' ? 'Finalizado o cancelado' : inicioEnMexico(b.fechaInicio,b.horaInicio) > Date.now() ? 'Programado' : 'Activo'}</span></div>
+      <p className="mt-1 text-sm text-neutral-500">{b.tipo}</p>
+      <div className="my-4 grid gap-3 text-sm text-neutral-700 sm:grid-cols-2"><p className="flex gap-2"><MapPin size={17} className="shrink-0" aria-hidden="true"/>{textoRecintos(b)}</p><p className="flex gap-2"><Clock3 size={17} className="shrink-0" aria-hidden="true"/>{fechaBonita(b.fechaInicio)} · {b.horaInicio}{b.esIndefinido ? ' · Sin fecha de cierre' : ` — ${fechaBonita(b.fechaFin || b.fechaInicio)} · ${b.horaFin}`}</p></div>
+      <p className="text-sm leading-6 text-neutral-600">{b.motivo}</p>
+      {b.requiereCierre && b.estado !== 'cancelado' && <p className="mt-3 border-l-2 border-[#7a132b]/30 pl-3 text-sm leading-6 text-neutral-600">El recinto se libera al registrar el cierre. La fecha prevista no lo libera automáticamente.</p>}
+      <button type="button" disabled={ocupado} className={boton + ' mt-5'} onClick={() => { setDetalle(b.id); setVersion(b.version || 1); setError(''); setCancelando(false); }}>Ver detalle y afectaciones</button>
     </article>)}
-    {mensaje && <p role="status">{textoParaUsuario(mensaje)}</p>}
-    {error && !b && !edicion && <p role="alert" className="text-rose-700">{textoParaUsuario(error)}</p>}
 
     {b && <VentanaModal estaAbierto titulo="Detalle de bloqueo" anchoMaximo="4xl" alCerrar={() => { if (!ocupado) { setDetalle(null); setCancelando(false); } }}>
       <h3 className="text-xl font-bold">{b.titulo}</h3><p>{b.tipo} · {textoRecintos(b)}</p><p>{periodo(b)}</p>
@@ -101,29 +114,27 @@ export function GestionBloqueos({ navigate }: { navigate: (ruta: string) => void
       {b.historial?.length ? b.historial.map((h, i) => <p key={i}>{new Date(h.fecha).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })} · {h.responsable} · {h.accion} · {h.motivo}</p>) : <p>No hay movimientos adicionales registrados.</p>}
       {b.motivoCancelacion && <p>Motivo de cierre: {b.motivoCancelacion}</p>}
       {puedeTipo(b.tipo) && b.estado !== 'cancelado' && <div className="flex flex-wrap gap-3 mt-4">
-        {!b.finalizadoEn && inicioEnMexico(b.fechaInicio, b.horaInicio) > Date.now() && <button disabled={ocupado} className="rounded border px-3 py-2" onClick={() => abrir(b)}>Modificar bloqueo</button>}
-        <button disabled={ocupado} className="rounded border px-3 py-2" onClick={() => { setCancelando(true); setMotivo(''); }}>Cancelar o finalizar bloqueo</button>
+        {!b.finalizadoEn && inicioEnMexico(b.fechaInicio, b.horaInicio) > Date.now() && <button disabled={ocupado} className={boton} onClick={() => abrir(b)}>Modificar bloqueo</button>}
+        <button disabled={ocupado} className={boton} onClick={() => { setCancelando(true); setMotivo(''); }}>Cancelar o finalizar bloqueo</button>
       </div>}
       {cancelando && <form onSubmit={e => { e.preventDefault(); void cancelar(); }} className="mt-4">
-        <fieldset disabled={ocupado}><label className="block">Motivo de cancelación o cierre<textarea required maxLength={2000} className="my-2 block border w-full p-2" value={motivo} onChange={e => setMotivo(e.target.value)} /></label>
+        <fieldset disabled={ocupado}><label className="block">Motivo de cancelación o cierre<textarea required maxLength={2000} className={campo} value={motivo} onChange={e => setMotivo(e.target.value)} /></label>
           <p className="text-sm">El cierre libera el recinto; las actividades suspendidas conservan su estado.</p>
-          <button className="mt-3 rounded border p-2">{ocupado ? 'Guardando cierre…' : 'Confirmar cierre del bloqueo'}</button>
+          <button className={primario + " mt-3"}>{ocupado ? 'Guardando cierre…' : 'Confirmar cierre del bloqueo'}</button>
         </fieldset>
       </form>}
-      {error && <p role="alert" className="mt-3 text-rose-700">{textoParaUsuario(error)}</p>}
-      {mensaje && <p role="status" className="mt-3">{textoParaUsuario(mensaje)}</p>}
     </VentanaModal>}
 
     {edicion && <VentanaModal estaAbierto titulo={revision ? 'Revisión de afectaciones del bloqueo' : 'Formulario de bloqueo'} anchoMaximo="4xl" alCerrar={() => { if (!ocupado) { setEdicion(null); setRevision(null); } }}>
       {!revision ? <form onSubmit={e => { e.preventDefault(); void revisar(edicion); }}>
         <fieldset disabled={ocupado} className="space-y-3">
-          <label className="block">Tipo de bloqueo<select className="block border w-full p-2" required value={edicion.tipo || ''} onChange={e => setEdicion({ ...edicion, tipo: e.target.value as BloqueoRecinto['tipo'] })}>{permitidos.map(tipo => <option key={tipo}>{tipo}</option>)}</select></label>
-          <label className="block">Título<input required maxLength={200} className="block border w-full p-2" value={edicion.titulo} onChange={e => setEdicion({ ...edicion, titulo: e.target.value })} /></label>
-          <label className="block">Motivo<textarea required maxLength={2000} className="block border w-full p-2" value={edicion.motivo} onChange={e => setEdicion({ ...edicion, motivo: e.target.value })} /></label>
+          <label className="block">Tipo de bloqueo<select className={campo} required value={edicion.tipo || ''} onChange={e => setEdicion({ ...edicion, tipo: e.target.value as BloqueoRecinto['tipo'] })}>{permitidos.map(tipo => <option key={tipo}>{tipo}</option>)}</select></label>
+          <label className="block">Título<input required maxLength={200} className={campo} value={edicion.titulo} onChange={e => setEdicion({ ...edicion, titulo: e.target.value })} /></label>
+          <label className="block">Motivo<textarea required maxLength={2000} className={campo} value={edicion.motivo} onChange={e => setEdicion({ ...edicion, motivo: e.target.value })} /></label>
           <fieldset><legend>Recintos afectados</legend>
-            {idEdicion ? <select aria-label="Recinto afectado" className="border rounded p-2 w-full" value={edicion.idRecinto} onChange={e => setEdicion({ ...edicion, idRecinto: e.target.value, idsRecintos: [e.target.value] })}>{listaRecintos.filter(r => r.activo !== false).map(r => <option key={r.id} value={r.id}>{r.nombre}</option>)}</select> : <>
-              <label><input type="checkbox" checked={edicion.idRecinto === 'todos'} onChange={e => setEdicion({ ...edicion, idRecinto: e.target.checked ? 'todos' : '', idsRecintos: [] })} /> Todas las instalaciones</label>
-              {edicion.idRecinto !== 'todos' && listaRecintos.filter(r => r.activo !== false).map(r => <label className="block" key={r.id}><input type="checkbox" checked={(edicion.idsRecintos || [edicion.idRecinto]).includes(r.id)} onChange={e => {
+            {idEdicion ? <select aria-label="Recinto afectado" className={campo} value={edicion.idRecinto} onChange={e => setEdicion({ ...edicion, idRecinto: e.target.value, idsRecintos: [e.target.value] })}>{listaRecintos.filter(r => r.activo !== false).map(r => <option key={r.id} value={r.id}>{r.nombre}</option>)}</select> : <>
+              <label className="my-2 flex items-center gap-2 text-sm"><input className="size-4 accent-[#7a132b]" type="checkbox" checked={edicion.idRecinto === 'todos'} onChange={e => setEdicion({ ...edicion, idRecinto: e.target.checked ? 'todos' : '', idsRecintos: [] })} /> Todas las instalaciones</label>
+              {edicion.idRecinto !== 'todos' && listaRecintos.filter(r => r.activo !== false).map(r => <label className="flex items-center gap-2 rounded-xl border border-neutral-200 p-3 text-sm" key={r.id}><input className="size-4 accent-[#7a132b]" type="checkbox" checked={(edicion.idsRecintos || [edicion.idRecinto]).includes(r.id)} onChange={e => {
                 const ids = edicion.idsRecintos || [edicion.idRecinto].filter(Boolean), nuevos = e.target.checked ? [...new Set([...ids, r.id])] : ids.filter(id => id !== r.id);
                 setEdicion({ ...edicion, idRecinto: nuevos[0] || '', idsRecintos: nuevos });
               }} /> {r.nombre}</label>)}
@@ -131,22 +142,21 @@ export function GestionBloqueos({ navigate }: { navigate: (ruta: string) => void
             </>}
           </fieldset>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 my-4">
-            <label>Fecha de inicio<input aria-label="Fecha de inicio del bloqueo" type="date" required value={edicion.fechaInicio} onChange={e => setEdicion({ ...edicion, fechaInicio: e.target.value })} /></label>
-            <label>Hora de inicio<input aria-label="Hora de inicio del bloqueo" type="time" required value={edicion.horaInicio} onChange={e => setEdicion({ ...edicion, horaInicio: e.target.value })} /></label>
-            {!edicion.esIndefinido && <><label>Fecha prevista de cierre<input aria-label="Fecha de término del bloqueo" type="date" required value={edicion.fechaFin || ''} onChange={e => setEdicion({ ...edicion, fechaFin: e.target.value })} /></label><label>Hora prevista de cierre<input aria-label="Hora de término del bloqueo" type="time" required value={edicion.horaFin || ''} onChange={e => setEdicion({ ...edicion, horaFin: e.target.value })} /></label></>}
+            <label>Fecha de inicio<input className={campo} aria-label="Fecha de inicio del bloqueo" type="date" required value={edicion.fechaInicio} onChange={e => setEdicion({ ...edicion, fechaInicio: e.target.value })} /></label>
+            <label>Hora de inicio<input className={campo} aria-label="Hora de inicio del bloqueo" type="time" required value={edicion.horaInicio} onChange={e => setEdicion({ ...edicion, horaInicio: e.target.value })} /></label>
+            {!edicion.esIndefinido && <><label>Fecha prevista de cierre<input className={campo} aria-label="Fecha de término del bloqueo" type="date" required value={edicion.fechaFin || ''} onChange={e => setEdicion({ ...edicion, fechaFin: e.target.value })} /></label><label>Hora prevista de cierre<input className={campo} aria-label="Hora de término del bloqueo" type="time" required value={edicion.horaFin || ''} onChange={e => setEdicion({ ...edicion, horaFin: e.target.value })} /></label></>}
           </div>
-          <label className="block"><input type="checkbox" checked={edicion.esIndefinido} onChange={e => setEdicion({ ...edicion, esIndefinido: e.target.checked })} /> Sin fecha prevista de cierre</label>
+          <label className="flex items-center gap-2 rounded-xl border border-neutral-200 p-3 text-sm"><input className="size-4 accent-[#7a132b]" type="checkbox" checked={edicion.esIndefinido} onChange={e => setEdicion({ ...edicion, esIndefinido: e.target.checked })} /> Sin fecha prevista de cierre</label>
           {agendaRemota && <p className="text-sm text-amber-800">El cierre es manual: la fecha prevista es informativa. Se revisan también las actividades posteriores que podrían quedar afectadas hasta finalizar el bloqueo.</p>}
-          <button className="mt-4 rounded-xl bg-[#7a132b] text-white px-4 py-2">{ocupado ? 'Consultando afectaciones…' : 'Revisar afectaciones'}</button>
+          <button className={primario + " mt-4"}>{ocupado ? 'Consultando afectaciones…' : 'Revisar afectaciones'}</button>
         </fieldset>
       </form> : <>
         <p className="font-bold">{edicion.titulo} · {textoRecintos(edicion)}</p><p>{periodo(edicion)}</p><p>{edicion.motivo}</p>
         {revision.afectados?.length ? <><p className="my-3 text-amber-900">Estas actividades se suspenderán y quedarán pendientes de resolución.</p>{revision.afectados.map(a => <p key={a.idFecha}>{a.titulo} · {a.dia.fecha} {a.dia.horaInicio}-{a.dia.horaFin} · {a.organizador}</p>)}</> : <p className="my-3">No hay eventos autorizados afectados.</p>}
         {revision.advertencias?.map((aviso, i) => <p key={i} className="my-2 text-amber-800">{aviso}</p>)}
         <p className="my-3 text-sm">Se conservan boletos y reservaciones confirmadas. Se liberan los apartados temporales de las actividades suspendidas. Confirmar vuelve a consultar los datos actuales del servidor.</p>
-        <div className="flex flex-wrap gap-3"><button disabled={ocupado} className="rounded border p-2" onClick={() => setRevision(null)}>Volver a editar</button><button disabled={ocupado} className="rounded bg-[#7a132b] text-white p-2 disabled:opacity-50" onClick={() => void guardar()}>{ocupado ? 'Guardando bloqueo…' : idEdicion ? 'Confirmar modificación' : 'Confirmar bloqueo'}</button></div>
+        <div className="flex flex-wrap gap-3"><button disabled={ocupado} className={boton} onClick={() => setRevision(null)}>Volver a editar</button><button disabled={ocupado} className={primario} onClick={() => void guardar()}>{ocupado ? 'Guardando bloqueo…' : idEdicion ? 'Confirmar modificación' : 'Confirmar bloqueo'}</button></div>
       </>}
-      {error && <p role="alert" className="my-3 text-rose-700">{textoParaUsuario(error)}</p>}
     </VentanaModal>}
   </section>;
 }

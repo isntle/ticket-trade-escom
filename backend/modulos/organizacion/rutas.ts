@@ -608,11 +608,12 @@ routerOrganizacion.post(
       const r = await c.query(
         `UPDATE ticket_trade."SolicitudEvento" s SET id_estado_solicitud_evento=(SELECT id_estado_solicitud_evento FROM ticket_trade."EstadoSolicitudEvento" WHERE nombre='Cancelada'),version_edicion=version_edicion+1
    FROM ticket_trade."Evento" e,ticket_trade."EstadoSolicitudEvento" es WHERE e.id_evento=s.id_evento AND es.id_estado_solicitud_evento=s.id_estado_solicitud_evento
-   AND s.id_solicitud_evento=$1 AND e.id_cuenta_organizadora=$2 AND s.version_edicion=$3 AND es.nombre IN ('Borrador','En revisión','Requiere corrección') RETURNING s.id_solicitud_evento`,
+   AND s.id_solicitud_evento=$1 AND e.id_cuenta_organizadora=$2 AND s.version_edicion=$3 AND es.nombre IN ('Borrador','En revisión','Requiere corrección') RETURNING s.id_solicitud_evento,s.envio_inicial`,
         [idEntero(req.params.id), res.locals.usuario.id, req.body?.version],
       );
       if (!r.rowCount)
         fallo("La solicitud cambió o no puedes cancelarla.", 409);
+      if (r.rows[0].envio_inicial === null) return;
       await encolarAviso(
         c,
         res.locals.usuario.id,

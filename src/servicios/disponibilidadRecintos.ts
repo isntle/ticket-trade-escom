@@ -30,6 +30,7 @@ export interface AgendaDisponibilidad {
   }>;
 }
 export interface RevisionActividadDisponibilidad extends ActividadDisponibilidad {
+  horarioVencido?: boolean;
   disponible: boolean;
   conflictos: OcupacionDisponibilidad[];
   advertencias: OcupacionDisponibilidad[];

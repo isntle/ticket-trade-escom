@@ -374,7 +374,7 @@ async function enviarLote(
         }
         to = d.correo;
         const u = new URL(
-          d.proposito === "Recuperación de contraseña"
+          d.activacion === true ? '/activar-cuenta' : d.proposito === "Recuperación de contraseña"
             ? "/recuperar-password"
             : "/confirmar-correo",
           origenCorreo(),
@@ -387,6 +387,7 @@ async function enviarLote(
           nombre,
           d.proposito === "Recuperación de contraseña",
           u.href,
+          d.activacion === true,
         ));
       } else if (d.tipo === "boleto") {
         const b = await leerBoleto(pool, d.idPase, job.id_cuenta);
@@ -413,7 +414,7 @@ async function enviarLote(
             cid: "qr-tickettrade",
           },
         ];
-      } else if (d.tipo === "aviso") {
+      } else if (d.tipo === "aviso" || d.tipo === "aviso_invitado") {
         const u = (
           await pool.query(
             `SELECT correo,correo_confirmado_en,concat_ws(' ',nombres,primer_apellido) nombre
@@ -433,9 +434,10 @@ async function enviarLote(
           d.ruta.includes("\\")
         )
           throw Error("Ruta inválida");
-        to = u.correo;
+        if (d.tipo === 'aviso_invitado' && (typeof d.correo !== 'string' || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(d.correo))) throw Error('Correo del invitado inválido.');
+        to = d.tipo === 'aviso_invitado' ? d.correo : u.correo;
         ({ subject, text, html } = plantillaAviso(
-          u.nombre,
+          d.tipo === 'aviso_invitado' ? d.nombre || 'invitado' : u.nombre,
           d.titulo,
           d.detalle,
           new URL(d.ruta, origenCorreo()).href,

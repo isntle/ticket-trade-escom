@@ -1,0 +1,412 @@
+{
+  "criterio": "Conservar los identificadores originales citados en los reportes. No reescribir sprints 6–8 porque también cambiarían las referencias posteriores.",
+  "etiquetaParaReferenciasFueraDeMain": "evidencia/reportes-sprint-8",
+  "referencias": [
+    {
+      "sprint": 5,
+      "documento": "Luis_Merida_Reporte_Individual_Sprint5.docx",
+      "commits": [
+        {
+          "sha": "207ac17789fed099783171f9156d7e44112d02f1",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "2e802d137ca7b2a3edad17e1aac381ed7e6b7ea1",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "3deaaca1c6c23cd7d9335e30fc6188313e439b34",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "4ed22e5633458a459398ff8fdd271b26eec13080",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "544125bce090d370a8441b6c152529ae8b390a25",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "71d860e081cfcb320501910278cb965e83b04c6f",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "a4ec832df1fbef45573a45be60bde624246c5315",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "b2f545eb5a7c07dbb50fe979f58f009c2692e5fd",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "d7ed198a33e8b3bd2b3c9146efa0e5d61f258ac9",
+          "enMainAlRevisar": true
+        }
+      ]
+    },
+    {
+      "sprint": 6,
+      "documento": "Luis_Merida_Reporte_Individual_Sprint6.docx",
+      "commits": [
+        {
+          "sha": "187a0eb24759405e4aee78d54ec712f01065cb4c",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "4ee14900bf1b71ae447d80036694a31d77914bc6",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "ab6b1d848772d1e7a3e27c82dcb4fed576ab70a4",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "d915bff42dadb771cdccd22139aca424340f19e3",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "ddbad573ec8859ea6bdd21da1e087bbbff207a52",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "e3770c30523fcb5a1040d5d71f363abbd31a5d41",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "e9bd9410f2ad3fa14292fdd5ed58cb32b6790994",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "efe9aa7b0bbf2cf9c4b68d32d147e21798eaa23d",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "f91ba28f4fdd7976ef4ff46ece72237bd050b753",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "ff9fa215f35f3c3cdc64748815484adfb5f8cdba",
+          "enMainAlRevisar": true
+        }
+      ]
+    },
+    {
+      "sprint": 7,
+      "documento": "Luis_Merida_Reporte_Individual_Sprint7.docx",
+      "commits": [
+        {
+          "sha": "1f98b56fc0cefac76a9535b1c83d3e1f57c1b023",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "2deba3c824da07be8f8ec1d4383da7da49286e2c",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "4410dd9167448a985d3093c9cf5fb0ae1cc4a171",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "5f2249d50c466b8b9db3214781fb5a4de3e2afc4",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "8a9e0c657bdf876dd492915590dd5788ea7be106",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "9478027d2c267468d3020d4d4780ef6cf99e5b2b",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "e75515bfbd16cabb6de24b19c630078ece7bad3d",
+          "enMainAlRevisar": true
+        }
+      ]
+    },
+    {
+      "sprint": 8,
+      "documento": "Luis_Merida_Reporte_Individual_Sprint8.docx",
+      "commits": [
+        {
+          "sha": "0fbfe2d3f64ffb33416ae57e7928ce9534e8f0ab",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "12f89337bb73e7da38ac34666a778454ca526bd9",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "1b0be5f29f93aff129eee3ce8f4b84a4669dd14b",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "2b3a8a6060d611402435875ae6e2f17bc5c03046",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "2cfb67ac4a2fdb493fd74f89c55001381e209661",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "35e488313c0de22f0e90c52a3850b7f661b3edec",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "397674bef930e6d7a5d8a76501785ea5adad0b9f",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "3ee6d47ca401f040b410956be2c7837aa21267c6",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "404e909e8e886dfc5827eaeae4291f35001b8152",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "41852e31167909efe0685514a3e53494d54159cf",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "4dd026e72d554f8498f2cae6e000fbac02c6be16",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "671b8ecf31411b665feafcbaa8e07ff859f1ff4c",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "69f9becb27ec99f7ab612e78954d45045a2dd4c2",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "7adb525cd85651bf22ce8e66e6f16bd829dc082d",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "83b3af66c52c1f85a93d047961595ec146e75894",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "ac9a4e73f2049134adba3edfefe764e107d5d0e6",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "b03c3f1e46375f192e3383365264c1e53eb384ec",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "b3053204fd500208cc995907c9b10ea4c23a1dd7",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "b87c62555f88dfbcbde0b376ed24e9b41e0a0055",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "c32d015d91d8ab0632cf858fce1e3ceb9f6a25cf",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "c666d0ac92642764c0f6dd34a8d970c2aad7030f",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "d4b5e57bbafe380d3cfa4ef1d17d2415d225af71",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "ebe24bfc08f5748809a4080706428beea524f208",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "fca7c54dea1ab20d7b326bfac5136d6f1938a1bd",
+          "enMainAlRevisar": true
+        }
+      ]
+    },
+    {
+      "sprint": 9,
+      "documento": "Luis_Merida_Reporte_Individual_Sprint9.docx",
+      "commits": [
+        {
+          "sha": "03bd8289e7761e0fc6d864bc3fa391de021e53e7",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "0fbfe2d3f64ffb33416ae57e7928ce9534e8f0ab",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "12f89337bb73e7da38ac34666a778454ca526bd9",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "159057bb10c87b0b988149205ae21e233a5f5377",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "1b0be5f29f93aff129eee3ce8f4b84a4669dd14b",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "20c7e11f7f5d0df123021d75885a7991c7bf1a3d",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "246dbc871969a6a2c5d3b8328d24e08d2ea5941a",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "280f9b59999d0aa1e815851f977f6a0d605d821a",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "29cac1fa64ae5a022f053897d4c1a43caa44a260",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "2a5f499593025dcdcb1c976ea9b50ef87334e7a9",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "2b3a8a6060d611402435875ae6e2f17bc5c03046",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "2cfb67ac4a2fdb493fd74f89c55001381e209661",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "35e488313c0de22f0e90c52a3850b7f661b3edec",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "397674bef930e6d7a5d8a76501785ea5adad0b9f",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "3aeeb4fc8348385f0615ce4a1dcdaa21df6d8ad1",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "3ee6d47ca401f040b410956be2c7837aa21267c6",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "404e909e8e886dfc5827eaeae4291f35001b8152",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "41852e31167909efe0685514a3e53494d54159cf",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "4de02c16c93c97c04796980238417b4573667009",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "63e482edbb28cc22794581d273af20cba49c6663",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "6466840fa653d1337b07bec0a8e6c6aab49cf42d",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "671b8ecf31411b665feafcbaa8e07ff859f1ff4c",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "69f9becb27ec99f7ab612e78954d45045a2dd4c2",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "705cba71524c20b29180d9dd43e38cb99a270945",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "76cdf3722efa9fe08692bd98b2cf3b90aeb53881",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "77949a94c69bc40b12481266054daa6ce6df886a",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "7adb525cd85651bf22ce8e66e6f16bd829dc082d",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "83b3af66c52c1f85a93d047961595ec146e75894",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "88cc166ab7064c72d4c43adca79ea3364173f867",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "983b0b709d76f0ddffbf96a22a62270d04a282ea",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "9850b5396d15f1e890315f7305564c1a5edd64a5",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "a952523022e4f07389f0492923ae1d0915ce4b51",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "ac9a4e73f2049134adba3edfefe764e107d5d0e6",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "b03c3f1e46375f192e3383365264c1e53eb384ec",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "b3053204fd500208cc995907c9b10ea4c23a1dd7",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "b4961b391690c89e330547a040d5e041724bf026",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "b87c62555f88dfbcbde0b376ed24e9b41e0a0055",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "c310e1ed51934cb39297648ebd8dd1daf85e0881",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "c32d015d91d8ab0632cf858fce1e3ceb9f6a25cf",
+          "enMainAlRevisar": false
+        },
+        {
+          "sha": "c3bc5225823d1334dcef448bfda22477c0376a7e",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "c666d0ac92642764c0f6dd34a8d970c2aad7030f",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "d8241ef863a96b12cccbcd1acbee9064028f450e",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "f8e24166766233fe7962d527f1bc9cae6fcbe72a",
+          "enMainAlRevisar": true
+        },
+        {
+          "sha": "fca7c54dea1ab20d7b326bfac5136d6f1938a1bd",
+          "enMainAlRevisar": true
+        }
+      ]
+    }
+  ]
+}

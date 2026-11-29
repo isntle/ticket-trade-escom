@@ -106,8 +106,17 @@ export function impedimentoVerificacion(
       (cuenta.motivoSilencioVerificacion || "")
     );
   const periodo = periodoIdentidadActual(periodos, ahora);
-  if (!periodo)
-    return "Subdirección debe configurar el periodo académico vigente antes de recibir verificaciones.";
+  if (!periodo) {
+    const siguiente = [...periodos]
+      .filter(p => Date.parse(p.inicio + "T00:00:00-06:00") > ahora)
+      .sort((a, b) => a.inicio.localeCompare(b.inicio))[0];
+    if (siguiente) {
+      const fecha = new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "America/Mexico_City" })
+        .format(new Date(siguiente.inicio + "T12:00:00-06:00"));
+      return `No hay un periodo escolar activo. Podrás enviar tu expediente a partir del ${fecha}, cuando comienza el periodo ${siguiente.id}.`;
+    }
+    return "No hay un periodo escolar activo. Administración debe configurar el siguiente calendario para recibir expedientes.";
+  }
   if (rechazosPeriodo(cuenta, periodo) >= 3)
     return (
       "Tuviste tres rechazos en el periodo " +

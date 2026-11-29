@@ -1,7 +1,8 @@
+import { useNotificaciones } from "../../contextos/NotificacionesContexto";
 import React, { useEffect, useRef, useState } from 'react';
 import { useDatos } from '../../contextos/DatosContexto';
 import { useAutenticacion } from '../../contextos/AutenticacionContexto';
-import { textoParaUsuario } from '../../utilidades/textoParaUsuario';
+import { CalendarioAcademicoIPN } from "./CalendarioAcademicoIPN";
 
 export function ConfiguracionCalendarioRevision() {
   const { calendarioRevision, guardarCalendarioRevision, agendaRemota } = useDatos();
@@ -10,7 +11,9 @@ export function ConfiguracionCalendarioRevision() {
   const [fechas, setFechas] = useState(calendarioRevision?.diasInhabiles.join('\n') || '');
   const [version, setVersion] = useState(calendarioRevision?.version || 0);
   const [editado, setEditado] = useState(false), [guardando, setGuardando] = useState(false);
-  const [error, setError] = useState(''), [mensaje, setMensaje] = useState('');
+  const { mostrarNotificacion } = useNotificaciones();
+  const setError = (mensaje: string) => { if (mensaje) mostrarNotificacion('Revisa el calendario', mensaje, 'advertencia'); };
+  const setMensaje = (mensaje: string) => { if (mensaje) mostrarNotificacion('Calendario actualizado', mensaje, 'exito'); };
   const pendiente = useRef(false);
   const firma = JSON.stringify(calendarioRevision);
   useEffect(() => {
@@ -40,6 +43,7 @@ export function ConfiguracionCalendarioRevision() {
     <p className="my-3 text-sm">Define días laborables y fechas inhábiles. Los cambios se aplican a nuevas solicitudes; los plazos de las solicitudes ya enviadas se conservan.</p>
     {calendarioRevision?.fechaConfiguracion && <p className="mb-3 text-sm text-neutral-600">Última actualización: {new Date(calendarioRevision.fechaConfiguracion).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })} · {calendarioRevision.responsable}</p>}
     {editado && (calendarioRevision?.version || 0) !== version && <p role="alert" className="my-3 text-amber-800">Otra sesión cambió el calendario. Tu captura se conserva; vuelve a consultar antes de guardar.</p>}
+    <div className="mb-4"><CalendarioAcademicoIPN/></div>
     <form onSubmit={guardar} aria-busy={guardando}>
       <fieldset disabled={guardando} className="space-y-3">
         <legend className="font-semibold">Días laborables</legend>
@@ -53,8 +57,6 @@ export function ConfiguracionCalendarioRevision() {
           {editado && <button type="button" className="mt-3 rounded-xl border px-4 py-2" onClick={() => { setEditado(false); setError(''); setMensaje('Se recuperó el último calendario consultado.'); }}>Restablecer captura</button>}
         </div>
       </fieldset>
-      {error && <p role="alert" className="mt-3 text-rose-700">{textoParaUsuario(error)}</p>}
-      {mensaje && <p role="status" className="mt-3">{textoParaUsuario(mensaje)}</p>}
     </form>
   </details>;
 }
