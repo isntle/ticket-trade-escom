@@ -44,6 +44,10 @@ export async function leerBoleto(
   ).rows;
   return { ...b, actividades: a };
 }
+export function generarQrBoleto(qr: string) {
+  return QRCode.toBuffer(qr, { width: 480, margin: 4, errorCorrectionLevel: "M" });
+}
+
 export async function generarPdfBoleto(b:DatosBoleto){
  const doc=await PDFDocument.create();doc.setTitle('Boleto · '+b.titulo);doc.setAuthor('Ticket Trade');
  const regular=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
@@ -54,7 +58,7 @@ export async function generarPdfBoleto(b:DatosBoleto){
  const cabecera=()=>{page.drawRectangle({x:0,y:0,width:7,height:page.getHeight(),color:vino});texto('Ticket Trade',48,793,24,true,vino);texto('ESCOM · IPN',450,798,9,true,gris);texto('Boleto del evento',450,783,9,false,gris);page.drawLine({start:{x:48,y:763},end:{x:547,y:763},thickness:1,color:linea});};
  const nueva=()=>{page=doc.addPage();y=735;cabecera();};cabecera();
  for(const t of partir(b.titulo,495,25,true)){if(y<100)nueva();texto(t,48,y,25,true);y-=31;}y-=10;
- const png=await QRCode.toBuffer(b.qr,{width:480,margin:4,errorCorrectionLevel:'M'});const img=await doc.embedPng(png);
+ const png=await generarQrBoleto(b.qr);const img=await doc.embedPng(png);
  if(y<290)nueva();const base=y-194;
  page.drawRectangle({x:48,y:base,width:499,height:188,color:papel});
  texto('Tu acceso, en un solo código',64,y-28,15,true,vino);texto('Titular',64,y-51,9,false,gris);

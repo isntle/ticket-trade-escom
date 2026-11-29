@@ -124,25 +124,29 @@ export function filtrarParticipantesAutorizadosCsv(
   });
 }
 
-export function generarCsvParticipantesAutorizados(
+export function filasParticipantesAutorizados(
   registros: readonly ParticipanteAutorizadoCsv[],
-  filtros: FiltrosParticipantesCsv = {}
-): string {
-  const filtrados = filtrarParticipantesAutorizadosCsv(registros, filtros);
-  const filaEncabezados = ENCABEZADOS_PARTICIPANTES_CSV.map((col) => escaparCeldaCsv(col)).join(',');
-  const filas = filtrados.map((item) =>
-    [
+  filtros: FiltrosParticipantesCsv = {},
+): string[][] {
+  return [
+    [...ENCABEZADOS_PARTICIPANTES_CSV],
+    ...filtrarParticipantesAutorizadosCsv(registros, filtros).map(item => [
       item.actividad,
       item.fechaHorario,
       item.recinto,
       item.participante,
       formatearReferenciaInternaSegura(item.referencia),
       item.categoria,
-      item.estado
-    ]
-      .map((celda) => escaparCeldaCsv(celda))
-      .join(',')
-  );
+      item.estado,
+    ]),
+  ];
+}
 
-  return `\uFEFF${[filaEncabezados, ...filas].join('\r\n')}`;
+export function generarCsvParticipantesAutorizados(
+  registros: readonly ParticipanteAutorizadoCsv[],
+  filtros: FiltrosParticipantesCsv = {},
+): string {
+  return '\uFEFF' + filasParticipantesAutorizados(registros, filtros)
+    .map(fila => fila.map(escaparCeldaCsv).join(','))
+    .join('\r\n');
 }

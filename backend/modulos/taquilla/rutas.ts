@@ -368,10 +368,11 @@ routerTaquilla.post(
         c,
         u.id,
         "reserva:" + r.rows[0].id,
-        { tipo: "boleto", idPase: pase.id },
+        { tipo: "boleto", idPase: pase.id, pdfAdjunto: false },
       );
       return { id: r.rows[0].id, idPase: pase.id, correoPendiente };
     });
+    if (resultado.correoPendiente) res.locals.claveCorreoPrioritaria = "reserva:" + resultado.id;
     res.status("recuperado" in resultado ? 200 : 201).json({ datos: resultado });
   }),
 );

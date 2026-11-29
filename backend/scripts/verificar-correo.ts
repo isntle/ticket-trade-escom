@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { configuracionResend } from "../modulos/correos/resend";
 import { configuracionSmtp } from "../modulos/correos/configuracion";
 import { claveCorreo, origenCorreo } from "../modulos/correos/seguridad";
 import nodemailer from "nodemailer";
@@ -6,11 +7,14 @@ import nodemailer from "nodemailer";
 // Verificar no activa el envío, no usa la BD y nunca envía mensajes.
 let transporte: ReturnType<typeof nodemailer.createTransport> | undefined;
 try {
-  const opciones = configuracionSmtp();
+  const resend = configuracionResend();
+  const opciones = resend ? null : configuracionSmtp();
   claveCorreo();
   origenCorreo();
   console.log("Configuración local válida; secretos ocultos.");
-  if (!process.argv.includes("--sin-conexion")) {
+  if (resend) {
+    console.log("Configuración de Resend comprobada localmente. Falta verificar el dominio y la entrega con un correo autorizado.");
+  } else if (opciones && !process.argv.includes("--sin-conexion")) {
     transporte = nodemailer.createTransport(opciones);
     await transporte.verify();
     console.log(

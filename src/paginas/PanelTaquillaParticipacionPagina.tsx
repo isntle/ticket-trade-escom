@@ -4,7 +4,7 @@ import { volverASeccion } from '../dominio/navegacion';
 import { afectaBloqueo } from '../dominio/bloqueos';
 import { inicioEnMexico } from '../dominio/solicitudes';
 import { etiquetaActividad, formatearFechaHoraInstitucional, indicadoresActividad, puedeAdministrarTaquilla, registrosDeActividad } from '../dominio/taquilla';
-import { generarCsvParticipantesAutorizados, participantesAutorizadosDeEvento } from '../utilidades/exportarParticipantesCsv';
+import { filasParticipantesAutorizados, participantesAutorizadosDeEvento } from '../utilidades/exportarParticipantesCsv';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
@@ -117,6 +117,8 @@ export const PanelTaquillaParticipacionPagina: React.FC<PropiedadesPanelTaquilla
   const [estado, setEstado] = useState<EstadoDetalle>('todos');
   const [busqueda, setBusqueda] = useState('');
   const [ultimaActualizacion, setUltimaActualizacion] = useState<Date>();
+  const [exportando, setExportando] = useState(false);
+  const [errorExportacion, setErrorExportacion] = useState(false);
   const [actualizando, setActualizando] = useState(false);
   const [ahora, setAhora] = useState(Date.now);
   useEffect(() => {
@@ -413,13 +415,24 @@ export const PanelTaquillaParticipacionPagina: React.FC<PropiedadesPanelTaquilla
     }
   };
 
-  const exportarParticipantes = () => {
-    const archivo = new Blob([generarCsvParticipantesAutorizados(participantes)], { type: 'text/csv;charset=utf-8' });
-    const enlace = document.createElement('a');
-    enlace.href = URL.createObjectURL(archivo);
-    enlace.download = 'participantes-evento-' + evento.id + '.csv';
-    enlace.click();
-    window.setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+  const exportarParticipantes = async () => {
+    setExportando(true);
+    setErrorExportacion(false);
+    try {
+      const { default: escribirExcel } = await import('write-excel-file/browser');
+      const [encabezados, ...filas] = filasParticipantesAutorizados(participantes);
+      await escribirExcel([
+        encabezados.map(value => ({ value, fontWeight: 'bold' as const })),
+        ...filas,
+      ], {
+        sheet: 'Participantes',
+        columns: [36, 29, 29, 29, 22, 16, 23].map(width => ({ width })),
+      }).toFile('participantes-evento-' + evento.id + '.xlsx');
+    } catch {
+      setErrorExportacion(true);
+    } finally {
+      setExportando(false);
+    }
   };
 
   return (
@@ -474,13 +487,13 @@ export const PanelTaquillaParticipacionPagina: React.FC<PropiedadesPanelTaquilla
             </select>
             <button
               type="button"
-              onClick={exportarParticipantes}
-              disabled={!participantes.length || actualizando}
+              onClick={() => void exportarParticipantes()}
+              disabled={!participantes.length || actualizando || exportando}
               aria-describedby="filtros-exportacion-csv"
               className="px-4 py-2.5 bg-white border border-neutral-300 hover:border-[#7a132b] text-[#7a132b] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="w-3.5 h-3.5" />
-              Descargar CSV para Excel
+              {exportando ? 'Preparando Excel…' : 'Descargar Excel'}
             </button>
             <button
               type="button"
@@ -545,6 +558,7 @@ export const PanelTaquillaParticipacionPagina: React.FC<PropiedadesPanelTaquilla
             </span>
           </div>
         </div>
+        {errorExportacion && <p role="alert" className="mt-2 text-sm text-neutral-700">No se pudo descargar el archivo. Vuelve a intentar.</p>}
         <p id="filtros-exportacion-csv" className="mt-2 text-xs text-neutral-600">
           {participantes.length ? (
             <><strong>{participantes.length} {participantes.length === 1 ? "autorización" : "autorizaciones"} · {accesos} {accesos === 1 ? "acceso registrado" : "accesos registrados"}.</strong> La descarga usa los filtros de actividad, periodo y modalidad. Una persona puede aparecer en varias actividades.</>

@@ -13,6 +13,7 @@ test(
     assert.match(String(db), /^tt_pruebas_/);
     t.after(() => pool.end());
     process.env.TT_CORREO_ACTIVO = "1";
+    process.env.TT_CORREO_TRANSPORTE = "smtp";
     process.env.TT_CORREO_CLAVE = crypto.randomBytes(32).toString("base64");
     process.env.SMTP_FROM = "Ticket Trade <pruebas@example.invalid>";
     const { encolarCorreo, procesarCorreos } =
@@ -37,12 +38,18 @@ test(
       ).rowCount,
       0,
     );
+    await conTransaccion((c) =>
+      encolarCorreo(c, id, "aviso-anterior-prioridad", { tipo: "aviso" }),
+    );
+    await pool.query(
+      "UPDATE infra.correo_salida SET creada_en=now()-interval '1 minute' WHERE clave='aviso-anterior-prioridad'",
+    );
     process.env.TT_MOSTRAR_CODIGOS = "0";
     const token = await conTransaccion((c) =>
       crearToken(c, id, "destino@example.invalid", "Confirmación de correo"),
     );
     assert.equal(token, undefined);
-    const row = (await pool.query("SELECT contenido FROM infra.correo_salida"))
+    const row = (await pool.query("SELECT contenido FROM infra.correo_salida WHERE clave LIKE 'token:%'"))
       .rows[0];
     assert.ok(!row.contenido.includes("destino"));
     const mensajes: Buffer[] = [];
@@ -57,16 +64,25 @@ test(
         return { accepted: [d.to], messageId: x.messageId };
       },
     };
+    await procesarCorreos(1, simulado as any);
+    assert.equal(mensajes.length, 1);
+    assert.match(mensajes[0].toString(), /Confirma/);
+    assert.equal(
+      (await pool.query("SELECT estado FROM infra.correo_salida WHERE clave='aviso-anterior-prioridad'")).rows[0].estado,
+      "pendiente",
+    );
+    await pool.query("DELETE FROM infra.correo_salida WHERE clave='aviso-anterior-prioridad'");
+    await conTransaccion((c) =>
+      crearToken(c, id, "destino@example.invalid", "Confirmación de correo"),
+    );
     await Promise.all([
       procesarCorreos(10, simulado as any),
       procesarCorreos(10, simulado as any),
     ]);
-    assert.equal(mensajes.length, 1);
-    assert.match(mensajes[0].toString(), /Confirma/);
+    assert.equal(mensajes.length, 2);
     assert.equal(
-      (await pool.query("SELECT estado FROM infra.correo_salida")).rows[0]
-        .estado,
-      "aceptado",
+      (await pool.query("SELECT count(*)::int n FROM infra.correo_salida WHERE estado='aceptado'")).rows[0].n,
+      2,
     );
     await conTransaccion((c) =>
       encolarCorreo(c, id, "ambiguo", {
@@ -77,7 +93,7 @@ test(
     );
     // Token inexistente se omite, nunca se entrega.
     await procesarCorreos(10, simulado as any);
-    assert.equal(mensajes.length, 1);
+    assert.equal(mensajes.length, 2);
 
     // Un pase existente con una reserva alimenta el mismo PDF y el mismo QR.
     const pase = await conTransaccion(async (c) => {
@@ -118,15 +134,36 @@ test(
       return b.id;
     });
     await procesarCorreos(10, simulado as any);
-    assert.equal(mensajes.length, 2);
-    assert.match(mensajes[1].toString(), /application\/pdf/);
-    assert.match(mensajes[1].toString(), /qr-tickettrade/);
+    assert.equal(mensajes.length, 3);
+    assert.match(mensajes[2].toString(), /application\/pdf/);
+    assert.match(mensajes[2].toString(), /qr-tickettrade/);
     const { leerBoleto } = await import("../backend/modulos/correos/boleto");
     assert.equal(
       (await conTransaccion((c) => leerBoleto(c, pase, id))).qr,
       "f".repeat(64),
     );
     await assert.rejects(conTransaccion((c) => leerBoleto(c, pase, "999999")));
+    await conTransaccion(async (c) => {
+      await encolarCorreo(c, id, "token:pendiente-antes-del-boleto", { tipo: "token" });
+      await encolarCorreo(c, id, "reserva:prioridad", { tipo: "boleto", idPase: pase, pdfAdjunto: false });
+    });
+    const bandejaRapida: string[] = [];
+    await procesarCorreos(1, {
+      sendMail: async (d: Parameters<typeof simulado.sendMail>[0]) => {
+        const x = await smtp.sendMail(d);
+        bandejaRapida.push(x.message.toString());
+        return { accepted: [d.to], messageId: x.messageId };
+      },
+    } as any, "reserva:prioridad");
+    assert.equal(bandejaRapida.length, 1);
+    assert.match(bandejaRapida[0], /qr-tickettrade/);
+    assert.doesNotMatch(bandejaRapida[0], /application\/pdf/);
+    const tokenPendiente = await pool.query(
+      "SELECT estado FROM infra.correo_salida WHERE clave='token:pendiente-antes-del-boleto'",
+    );
+    assert.equal(tokenPendiente.rows[0].estado, "pendiente");
+    await pool.query("DELETE FROM infra.correo_salida WHERE clave='token:pendiente-antes-del-boleto'");
+
     // Un timeout no se reintenta automáticamente: puede haberse entregado.
     await conTransaccion((c) =>
       encolarCorreo(c, id, "incierto-test", { tipo: "boleto", idPase: pase }),
@@ -145,7 +182,7 @@ test(
       "incierto",
     );
     await procesarCorreos(10, simulado as any);
-    assert.equal(mensajes.length, 2);
+    assert.equal(mensajes.length, 3);
 
     // SMTP local real: prueba del transporte por socket, sin destinatarios externos.
     const net = await import("node:net");
@@ -231,7 +268,7 @@ test(
       1,
     );
     await procesarCorreos(10, simulado as any);
-    assert.equal(mensajes.length, 3);
+    assert.equal(mensajes.length, 4);
     process.env.TT_CORREO_LIMITE_DIARIO = "1";
     await conTransaccion((c) =>
       encolarAviso(

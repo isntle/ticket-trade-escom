@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import nodemailer from "nodemailer";
+import { configuracionResend, enviarPorResend } from "./resend.js";
 import { configuracionSmtp } from "./configuracion.js";
 import { conTransaccion, modoBaseDatos } from "../../bd/pool.js";
 import { cifrar, descifrar, origenCorreo, escapar } from "./seguridad.js";
-import { leerBoleto, generarPdfBoleto } from "./boleto.js";
+import { leerBoleto, generarPdfBoleto, generarQrBoleto } from "./boleto.js";
 import { plantillaToken, plantillaBoleto, plantillaAviso } from "./plantillas.js";
 export function correoHabilitado() {
   return process.env.TT_CORREO_ACTIVO === "1" && modoBaseDatos() !== "demo";
@@ -35,16 +36,19 @@ export function transporteCorreo() {
 export async function procesarCorreos(
   limite = 10,
   transporte?: Pick<ReturnType<typeof transporteCorreo>, "sendMail">,
+  clavePrioritaria?: string,
 ) {
   if (!correoHabilitado()) return { procesados: 0 };
-  if (transporte) return enviarLote(limite, transporte);
+  if (transporte) return enviarLote(limite, transporte, clavePrioritaria);
+  const resend = configuracionResend();
+  if (resend) return enviarLote(limite, undefined, clavePrioritaria, resend);
   const lote = nodemailer.createTransport({
     ...configuracionSmtp(),
     pool: true,
     maxConnections: 1,
   });
   try {
-    return await enviarLote(limite, lote);
+    return await enviarLote(limite, lote, clavePrioritaria);
   } finally {
     lote.close();
   }
@@ -52,7 +56,9 @@ export async function procesarCorreos(
 
 async function enviarLote(
   limite: number,
-  smtp: Pick<ReturnType<typeof transporteCorreo>, "sendMail">,
+  smtp: Pick<ReturnType<typeof transporteCorreo>, "sendMail"> | undefined,
+  clavePrioritaria?: string,
+  resend?: NonNullable<ReturnType<typeof configuracionResend>>,
 ) {
   const limiteTiempo=Date.now()+40000;
   let procesados = 0;
@@ -70,7 +76,13 @@ async function enviarLote(
       if (usados >= limiteDiario) return null;
       const j = (
         await c.query(
-          `SELECT * FROM infra.correo_salida WHERE estado='pendiente' AND siguiente_en<=now() ORDER BY creada_en FOR UPDATE SKIP LOCKED LIMIT 1`,
+          `SELECT * FROM infra.correo_salida
+           WHERE estado='pendiente' AND siguiente_en<=now()
+           ORDER BY CASE WHEN clave=$1 THEN 0
+                         WHEN clave LIKE 'token:%' OR clave LIKE 'reserva:%' THEN 1
+                         ELSE 2 END, creada_en, id
+           FOR UPDATE SKIP LOCKED LIMIT 1`,
+          [clavePrioritaria ?? null],
         )
       ).rows[0];
       if (j)
@@ -81,6 +93,7 @@ async function enviarLote(
       return j;
     });
     if (!job) break;
+    const inicioPreparacion = Date.now();
     let enviado = false;
     try {
       const d = descifrar(job.contenido);
@@ -88,7 +101,7 @@ async function enviarLote(
         subject: string,
         text: string,
         html: string,
-        attachments: any[] = [];
+        attachments: { filename: string; content: Buffer | Uint8Array; contentType: string; cid?: string }[] = [];
       if (d.tipo === "token") {
         const valido = await conTransaccion(
           async (c) =>
@@ -136,21 +149,23 @@ async function enviarLote(
         const b = await conTransaccion((c) =>
           leerBoleto(c, d.idPase, job.id_cuenta),
         );
-        const archivo = await generarPdfBoleto(b);
+        const archivo = d.pdfAdjunto === false ? null : await generarPdfBoleto(b);
+        const png = archivo?.png ?? await generarQrBoleto(b.qr);
         to = b.correo;
         ({ subject, text, html } = plantillaBoleto(
           b,
           new URL("/mis-reservaciones", origenCorreo()).href,
+          archivo !== null,
         ));
         attachments = [
-          {
+          ...(archivo ? [{
             filename: "boleto-tickettrade.pdf",
             content: archivo.pdf,
             contentType: "application/pdf",
-          },
+          }] : []),
           {
             filename: "qr.png",
-            content: archivo.png,
+            content: png,
             contentType: "image/png",
             cid: "qr-tickettrade",
           },
@@ -185,27 +200,34 @@ async function enviarLote(
         ));
       } else throw Error("Tipo inválido");
       const inicioEnvio = Date.now();
-      const r = await smtp.sendMail({
-        from: process.env.SMTP_FROM,
-        to,
-        subject,
-        text,
-        html,
-        attachments,
-        messageId: `<tt.${job.id}@${(/@([^<>\s]+)>?$/.exec(process.env.SMTP_FROM || '')?.[1] || 'localhost').toLowerCase()}>`,
-        headers: { 'Auto-Submitted': 'auto-generated' },
-        disableFileAccess: true,
-        disableUrlAccess: true,
-      });
-      if (!r.accepted?.length)
-        throw Object.assign(Error("No aceptado"), { responseCode: 550 });
+      const mensaje = { to, subject, text, html, attachments };
+      let referenciaProveedor: string | undefined;
+      if (resend) {
+        referenciaProveedor = await enviarPorResend(resend, job.id, mensaje);
+      } else {
+        const r = await smtp!.sendMail({
+          from: process.env.SMTP_FROM,
+          ...mensaje,
+          attachments: attachments.map(adjunto => ({ ...adjunto, content: Buffer.from(adjunto.content) })),
+          messageId: `<tt.${job.id}@${(/@([^<>\s]+)>?$/.exec(process.env.SMTP_FROM || '')?.[1] || 'localhost').toLowerCase()}>`,
+          headers: { 'Auto-Submitted': 'auto-generated' },
+          disableFileAccess: true,
+          disableUrlAccess: true,
+        });
+        if (!r.accepted?.length)
+          throw Object.assign(Error("No aceptado"), { responseCode: 550 });
+        referenciaProveedor = r.messageId;
+      }
       enviado = true;
-      const smtpMs = Date.now() - inicioEnvio;
-      await finalizar(job.id, "aceptado", undefined, r.messageId);
-      console.info("Correo aceptado por SMTP", {
+      const envioMs = Date.now() - inicioEnvio;
+      await finalizar(job.id, "aceptado", undefined, referenciaProveedor);
+      console.info("Correo aceptado por el proveedor", {
+        transporte: resend ? "resend" : "smtp",
         tipo: d.tipo,
         esperaMs: Math.max(0, inicioEnvio - new Date(job.creada_en).getTime()),
-        smtpMs,
+        colaMs: Math.max(0, inicioPreparacion - new Date(job.creada_en).getTime()),
+        preparacionMs: inicioEnvio - inicioPreparacion,
+        envioMs,
       });
     } catch (e: any) {
       // SMTP no garantiza idempotencia: timeout/caída tras DATA puede haber entregado.
@@ -225,9 +247,9 @@ async function enviarLote(
                 ? "fallido"
                 : "incierto",
             temporal
-              ? "SMTP_TEMPORAL"
+              ? (resend ? "API_TEMPORAL" : "SMTP_TEMPORAL")
               : definitivo
-                ? "SMTP_RECHAZADO"
+                ? (resend ? "API_RECHAZADO" : "SMTP_RECHAZADO")
                 : "REVISAR_ENTREGA",
           ],
         ),

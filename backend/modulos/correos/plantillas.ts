@@ -44,17 +44,17 @@ export function plantillaToken(
     ),
   };
 }
-export function plantillaBoleto(b: DatosBoleto, url: string): Mensaje {
+export function plantillaBoleto(b: DatosBoleto, url: string, pdfAdjunto = true): Mensaje {
   const filas = b.actividades.map(a => {
     const f = fechaBoleto(a.fecha);
     return `<tr><td width="55" valign="top" style="padding:20px 12px 20px 0;border-bottom:1px solid #eee8eb"><p style="margin:0;font-size:28px;font-weight:bold;color:#7a132b;line-height:1">${e(f.dia)}</p><p style="margin:5px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#7b7277">${e(f.mes)}</p></td><td valign="top" style="padding:18px 0;border-bottom:1px solid #eee8eb"><p style="margin:0 0 7px;font-weight:bold;font-size:17px;color:#2e2329">${e(a.nombre)}</p><p style="margin:0;font-size:14px;line-height:1.7;color:#60545b">${e(a.inicio)}–${e(a.fin)} h · ${e(a.recinto)}<br><strong style="color:#3c3036">${e(a.lugar)}</strong></p><p style="margin:7px 0 0;font-size:12px;color:${a.estado === 'cancelado' ? '#ad2344' : '#307159'}">${e(estadoBoleto(a.estado))}</p></td></tr>`;
   }).join("");
   const subject = "Tu boleto · " + b.titulo;
-  const cuerpo = `<p style="font-size:16px;line-height:1.7;color:#60545b">Tu lugar está reservado. Guarda el PDF adjunto o presenta este código al llegar.</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:26px 0;background:#faf6f7;border:1px solid #e8dce1;border-radius:12px"><tr><td style="padding:23px 24px;border-bottom:1px dashed #d5bfc9"><p style="margin:0 0 10px;font-size:10px;letter-spacing:2px;font-weight:bold;color:#7a132b">PASE DE ACCESO</p><h2 style="margin:0;font-size:24px;line-height:1.2;color:#2e2329">${e(b.titulo)}</h2><p style="margin:14px 0 0;font-size:13px;color:#72626b">Titular<br><strong style="font-size:16px;color:#352830">${e(b.titular)}</strong></p></td></tr><tr><td align="center" style="padding:24px;background:white"><img src="cid:qr-tickettrade" alt="Código QR de tu pase para ${e(b.titulo)}" width="190" height="190" style="display:block;width:190px;height:190px;max-width:100%"><p style="font-size:12px;line-height:1.7;color:#6f626a;margin:13px 0 0">Un QR para tus actividades reservadas.<br>Cada entrada se valida por separado.</p></td></tr></table><h2 style="font-size:20px;letter-spacing:-0.3px;margin:30px 0 0">Tu agenda</h2><table role="presentation" width="100%" cellspacing="0" cellpadding="0">${filas}</table>`;
+  const cuerpo = `<p style="font-size:16px;line-height:1.7;color:#60545b">Tu lugar está reservado. ${pdfAdjunto ? 'Guarda el PDF adjunto o presenta este código al llegar.' : 'Presenta este código al llegar. Puedes descargar el PDF desde Mis boletos.'}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:26px 0;background:#faf6f7;border:1px solid #e8dce1;border-radius:12px"><tr><td style="padding:23px 24px;border-bottom:1px dashed #d5bfc9"><p style="margin:0 0 10px;font-size:10px;letter-spacing:2px;font-weight:bold;color:#7a132b">PASE DE ACCESO</p><h2 style="margin:0;font-size:24px;line-height:1.2;color:#2e2329">${e(b.titulo)}</h2><p style="margin:14px 0 0;font-size:13px;color:#72626b">Titular<br><strong style="font-size:16px;color:#352830">${e(b.titular)}</strong></p></td></tr><tr><td align="center" style="padding:24px;background:white"><img src="cid:qr-tickettrade" alt="Código QR de tu pase para ${e(b.titulo)}" width="190" height="190" style="display:block;width:190px;height:190px;max-width:100%"><p style="font-size:12px;line-height:1.7;color:#6f626a;margin:13px 0 0">Un QR para tus actividades reservadas.<br>Cada entrada se valida por separado.</p></td></tr></table><h2 style="font-size:20px;letter-spacing:-0.3px;margin:30px 0 0">Tu agenda</h2><table role="presentation" width="100%" cellspacing="0" cellpadding="0">${filas}</table>`;
   return {
     subject,
     html: marco(
-      b.titulo + " · Tu pase y PDF están listos",
+      b.titulo + (pdfAdjunto ? " · Tu pase y PDF están listos" : " · Tu pase está listo"),
       "Tu boleto, listo para llevar",
       b.titular,
       cuerpo,
@@ -70,7 +70,7 @@ export function plantillaBoleto(b: DatosBoleto, url: string): Mensaje {
             `${a.nombre}: ${a.fecha}, ${a.inicio}-${a.fin}, ${a.recinto}, ${a.lugar}. Estado: ${a.estado}`,
         )
         .join("\n") +
-      `\nTu QR y PDF están adjuntos.\nConsulta el estado vigente: ${url}`,
+      `\n${pdfAdjunto ? 'Tu QR y PDF están adjuntos.' : 'Tu QR está adjunto. Descarga el PDF en Mis boletos.'}\nConsulta el estado vigente: ${url}`,
   };
 }
 export function plantillaAviso(
