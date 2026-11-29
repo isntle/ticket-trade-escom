@@ -14,6 +14,14 @@ export function crearServicioConfiguracionRecintos(solicitar = transporteApi(), 
     } catch (e) { return { exito: false, error: mensaje(e) }; }
   };
   return {
+    guardarRecinto: (recinto: Parameters<ContextoDatosTipo['guardarRecinto']>[0]) =>
+      escribir('/organizacion/recintos/' + encodeURIComponent(recinto.id), 'PUT', { ...recinto, version: recinto.version ?? 0 }),
+    crearOcupacionInterna: (datos: Parameters<ContextoDatosTipo['crearOcupacionInterna']>[0]) =>
+      escribir('/organizacion/ocupaciones', 'POST', datos),
+    cancelarOcupacionInterna: (id: string) =>
+      escribir('/organizacion/ocupaciones/' + encodeURIComponent(id) + '/cancelacion', 'POST', {}),
+    cambiarEstadoRecinto: (id: string, activo: boolean, version: number) =>
+      escribir('/organizacion/recintos/' + encodeURIComponent(id) + '/estado', 'PUT', { activo, version }),
     guardarCalendarioRevision: (datos: Parameters<ContextoDatosTipo['guardarCalendarioRevision']>[0]) =>
       escribir('/organizacion/calendario', 'PUT', { diasLaborables: datos.diasLaborables, diasInhabiles: datos.diasInhabiles, version: datos.version ?? 0 }),
     revisarBloqueoInstitucional: async (propuesta: Parameters<ContextoDatosTipo['revisarBloqueoInstitucional']>[0], id?: string): Promise<RevisionBloqueo> => {

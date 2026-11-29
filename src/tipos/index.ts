@@ -350,6 +350,7 @@ export interface Recinto {
   descripcion: string;
   permiteEliminarAsientos: boolean; // Sala 14: true (modular), Auditorio/Lab: false
   activo?: boolean;
+  version?: number;
 }
 
 // Categorías funcionales de lugares en un arreglo

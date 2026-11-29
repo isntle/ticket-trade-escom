@@ -93,6 +93,7 @@ export async function revisarBloqueoServidor(c: PoolClient, u: any, datos: any, 
   const clases = (await c.query(`SELECT ai.id_actividad_interna::text id,ai.id_recinto::text recinto,
     to_char(ai.hora_inicio,'HH24:MI') inicio,to_char(ai.hora_fin,'HH24:MI') fin
     FROM ticket_trade."ActividadInterna" ai WHERE ai.id_recinto=ANY($1::bigint[])
+    AND NOT EXISTS(SELECT 1 FROM infra.ocupacion_detalle od WHERE od.id_actividad_interna=ai.id_actividad_interna AND od.cancelada_en IS NOT NULL)
     AND EXISTS(SELECT 1 FROM generate_series(greatest(ai.inicio_vigencia,($2::timestamptz AT TIME ZONE 'America/Mexico_City')::date)::timestamp,
       ai.fin_vigencia::timestamp,interval '1 day') dia
       JOIN ticket_trade."DiaActividadInterna" da ON da.id_actividad_interna=ai.id_actividad_interna AND da.dia_semana=extract(isodow FROM dia)

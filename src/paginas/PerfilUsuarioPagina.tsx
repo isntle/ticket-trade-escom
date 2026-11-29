@@ -437,7 +437,7 @@ export function PerfilUsuarioPagina({
       <article className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-neutral-200/70 sm:p-7">
         <div className="mb-5 flex items-center gap-3"><span className="rounded-xl bg-amber-50 p-2.5 text-amber-700"><Bell className="h-5 w-5" aria-hidden="true" /></span><div><h2 className="text-lg font-bold">Avisos de mi cuenta</h2><p className="mt-1 text-sm text-neutral-500">Cambios y notificaciones sobre tu identidad y tus accesos.</p></div></div>
         {u.avisosIdentidad?.length ? <ol className="space-y-4">{[...u.avisosIdentidad].reverse().map((aviso, i) => <li key={i} className="flex gap-4 rounded-xl bg-neutral-50 p-4"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#7a132b]" aria-hidden="true" /><div><p className="text-sm leading-relaxed text-neutral-700">{aviso.mensaje}</p><time className="mt-2 block text-xs text-neutral-400" dateTime={aviso.fecha}>{new Date(aviso.fecha).toLocaleString('es-MX')}</time></div></li>)}</ol> : <div className="flex items-center gap-4 rounded-xl bg-emerald-50/60 p-5"><CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-600" aria-hidden="true" /><div><p className="font-semibold text-emerald-900">Estás al día</p><p className="mt-1 text-sm text-emerald-800">No tienes avisos nuevos sobre tu cuenta.</p></div></div>}
-        <p className="mt-4 text-xs text-neutral-400">Los avisos se conservan en este navegador. El envío de correo está previsto para una siguiente etapa.</p>
+        <p className="mt-4 text-xs text-neutral-400">{apiActiva ? 'Puedes consultar las notificaciones de tu cuenta desde la campana de la barra superior.' : 'Los avisos del modo local se conservan en este navegador.'}</p>
       </article>
     </section>
   );

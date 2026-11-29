@@ -34,6 +34,8 @@ export async function instalar(c: pg.Pool | pg.Client) {
   await ejecutarSql(c, "migraciones/15_correo_salida.sql");
   await ejecutarSql(c, "migraciones/16_boletos_especiales.sql");
   await ejecutarSql(c, "migraciones/17_participacion_por_cuenta.sql");
+  await ejecutarSql(c, "migraciones/18_estado_recintos.sql");
+  await ejecutarSql(c, "migraciones/19_gestion_recintos.sql");
 }
 export async function verificarModelo(c: pg.Pool | pg.Client) {
   const modelo = JSON.parse(

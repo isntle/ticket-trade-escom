@@ -1,3 +1,4 @@
+import { SQL_BLOQUEO_ACTIVIDAD } from "../../bd/bloqueoActividad.js";
 import type { PoolClient } from "pg";
 import { Router } from "express";
 import { conTransaccion, pool } from "../../bd/pool.js";
@@ -47,8 +48,7 @@ routerIntenciones.post("/actividades/:id/intencion", exigirSesion, ruta(async (r
       WHERE a.id_actividad=$1 AND ee.nombre='Publicado' AND ea.nombre='Programada'
         AND t.nombre='Entrada libre'
         AND (a.fecha+a.hora_fin) AT TIME ZONE 'America/Mexico_City' > clock_timestamp()
-        AND NOT EXISTS (SELECT 1 FROM ticket_trade."AfectacionActividad" af
-          WHERE af.id_actividad=a.id_actividad AND af.resuelta_en IS NULL)`, [id]);
+        AND ${SQL_BLOQUEO_ACTIVIDAD} IS NULL`, [id]);
     if (!actividad || (actividad.visibilidad !== "Público" &&
         !tokenPrivadoValido(req.get("X-TicketTrade-Enlace"), actividad.token)))
       fallo("No puedes registrar intención para esta actividad.", 404);

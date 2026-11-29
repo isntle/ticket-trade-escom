@@ -93,10 +93,9 @@ export function GestionIdentidadPagina({
         : [["adscripcion", "Comprobante de adscripción"]];
   const { listaEventos } = useDatos();
   const [archivos, setArchivos] = useState<DocumentoIdentidad[]>([]);
-  const [revision, setRevision] = useState<number | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const operacionExpediente = useRef(false);
-  const tituloRevision = useRef<HTMLHeadingElement>(null);
+  const errorEnvio = useRef<HTMLParagraphElement>(null);
   const [errorExpediente, setErrorExpediente] = useState("");
   const [mensaje, setMensaje] = useState("");
   const [seleccion, setSeleccion] = useState<{
@@ -161,7 +160,7 @@ export function GestionIdentidadPagina({
   useEffect(() => {
     setArchivos(cuenta?.archivosExpediente || []);
     setMotivoSolicitud(cuenta?.motivoSolicitudVerificacion || "");
-    setRevision(null);
+
     setSeleccion(null);
     setApartado("pendientes");
     setMensaje("");
@@ -196,7 +195,7 @@ export function GestionIdentidadPagina({
   const resultado = (r: { exito: boolean; mensaje: string }) => {
     setMensaje(r.mensaje);
     if (r.exito) {
-      setRevision(null);
+
       setDecision(null);
       setSeleccion(null);
     }
@@ -240,8 +239,8 @@ export function GestionIdentidadPagina({
     (u.nombre + u.correo).toLocaleLowerCase().includes(filtro.trim().toLocaleLowerCase()),
   );
   useEffect(() => {
-    if (revision !== null) tituloRevision.current?.focus();
-  }, [revision]);
+    if (errorExpediente) errorEnvio.current?.focus();
+  }, [errorExpediente]);
   const agregar = async (files: File[]) => {
     if (!files.length || operacionExpediente.current) return;
     setErrorExpediente("");
@@ -250,7 +249,7 @@ export function GestionIdentidadPagina({
     operacionExpediente.current = true;
     setOcupado(true);
     setMensaje('Cargando PDF…');
-    setRevision(null);
+
     const nuevos: DocumentoIdentidad[] = [];
     const errores: string[] = [];
     try {
@@ -277,7 +276,7 @@ export function GestionIdentidadPagina({
         });
       }
       if (nuevos.length) setArchivos(prev => [...prev, ...nuevos]);
-      setMensaje(nuevos.length ? "PDF adjunto. Revisa los datos antes de enviar." : "");
+      setMensaje(nuevos.length ? "PDF adjunto. Completa su fecha de emisión y los datos solicitados para enviar el expediente." : "");
       setErrorExpediente(errores.join("\n"));
     } finally {
       operacionExpediente.current = false;
@@ -285,18 +284,22 @@ export function GestionIdentidadPagina({
     }
   };
   const enviarExpediente = async () => {
-    if (!cuenta || revision === null || operacionExpediente.current) return;
+    if (!cuenta || operacionExpediente.current) return;
+    const faltante = impedimentoVerificacion(cuenta, auth.periodosIdentidad) ||
+      (!motivoSolicitud.trim() ? "Escribe el motivo por el que solicitas la verificación." : undefined) ||
+      validarExpedienteIdentidad(cuenta, archivos);
+    if (faltante) { setErrorExpediente(faltante); errorEnvio.current?.focus(); return; }
     operacionExpediente.current = true;
     setOcupado(true);
     setErrorExpediente("");
     try {
-      const respuesta = await auth.enviarExpediente(cuenta.id, archivos, revision, motivoSolicitud.trim());
+      const respuesta = await auth.enviarExpediente(cuenta.id, archivos, cuenta.versionIdentidad || 0, motivoSolicitud.trim());
       if (!respuesta.exito) {
         setErrorExpediente(respuesta.mensaje || "No se pudo enviar el expediente. Inténtalo de nuevo.");
         return;
       }
-      setRevision(null);
-      setMensaje("");
+
+      setMensaje("Expediente enviado. Subdirección recibió tus documentos para revisión.");
     } catch (error) {
       setErrorExpediente(error instanceof Error ? error.message : "No se pudo confirmar el envío.");
     } finally {
@@ -305,7 +308,7 @@ export function GestionIdentidadPagina({
     }
   };
   const cambiarArchivo = (id: string, datos: Partial<DocumentoIdentidad>) => {
-    setRevision(null);
+
     setArchivos((prev) =>
       prev.map((a) => (a.id === id ? { ...a, ...datos } : a)),
     );
@@ -468,8 +471,7 @@ export function GestionIdentidadPagina({
           ) : (
             <>
               {impedimentoEnvio && <p role="status" className="rounded-xl bg-amber-50 p-4 text-sm">{impedimentoEnvio}</p>}
-              {errorExpediente && <p role="alert" className="whitespace-pre-line break-words rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{textoParaUsuario(errorExpediente)}</p>}
-              {revision === null && <>
+              {errorExpediente && <p ref={errorEnvio} tabIndex={-1} role="alert" className="whitespace-pre-line break-words rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{textoParaUsuario(errorExpediente)}</p>}
               <p className="text-sm">
                 Estudiante: constancia o comprobante de horario del periodo actual. Personal: comprobante
                 de adscripción y número de empleado declarado.
@@ -478,7 +480,7 @@ export function GestionIdentidadPagina({
                 representación deben tener hasta seis meses, salvo otra vigencia
                 expresa.
               </p>
-              <label className="block text-sm font-bold">¿Por qué solicitas la verificación?<textarea required className={campo} value={motivoSolicitud} onChange={e=>{setMotivoSolicitud(e.target.value);setRevision(null);}}/></label>
+              <label className="block text-sm font-bold">¿Por qué solicitas la verificación?<textarea required className={campo} value={motivoSolicitud} onChange={e=>{setMotivoSolicitud(e.target.value);}}/></label>
               <label className="flex cursor-pointer flex-wrap items-center gap-3 rounded-2xl border border-dashed border-[#7a132b]/40 bg-[#7a132b]/5 p-4 text-sm focus-within:ring-2 focus-within:ring-[#7a132b]">
                 <UploadCloud size={24} className="text-[#7a132b]" aria-hidden="true" />
                 <span className="min-w-0 flex-1"><span className="block font-bold">Adjuntar PDF</span><span className="text-neutral-700">{archivos.length} de {limiteDocumentos} archivos. Hasta 10 MiB por PDF.</span></span>
@@ -576,7 +578,6 @@ export function GestionIdentidadPagina({
                       disabled={ocupado}
                       onClick={() => {
                         setArchivos(archivos.filter((f) => f.id !== a.id));
-                        setRevision(null);
                       }}
                     >
                       Quitar PDF
@@ -584,53 +585,26 @@ export function GestionIdentidadPagina({
                   </div>
                 </div>
               ))}
-              </>}
-              {revision !== null && (
-                <section className="space-y-4 rounded-2xl border border-[#7a132b]/20 bg-[#7a132b]/[0.03] p-4">
-                  <h2 ref={tituloRevision} tabIndex={-1} className="text-lg font-bold">
-                    Revisa antes de enviar
-                  </h2>
-                  {listadoArchivos(cuenta, archivos)}
-                  <p className="break-words text-sm"><strong>Motivo de la solicitud.</strong> {motivoSolicitud}</p>
-                  <p className="text-sm text-neutral-700">Al enviar, Subdirección recibirá tu expediente para revisión.</p>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={ocupado} className={boton} onClick={() => setRevision(null)}>Volver a editar</button>
-                    <button type="button" disabled={ocupado} className={primario} onClick={() => void enviarExpediente()}>
-                      {ocupado ? "Enviando…" : "Enviar a Subdirección"}
-                    </button>
-                  </div>
-                </section>
-              )}
-              {revision === null && (
               <div className="flex flex-wrap gap-3">
                 <button
-                  className={boton}
+                  className={primario}
                   disabled={ocupado}
-                  onClick={() => {
-                    const fallo = impedimentoVerificacion(cuenta,auth.periodosIdentidad) || (!motivoSolicitud.trim()?"Explica por qué solicitas la verificación.":undefined) || validarExpedienteIdentidad(cuenta, archivos);
-                    setErrorExpediente(fallo || "");
-                    if (!fallo) {
-                      setMensaje("");
-                      setRevision(cuenta.versionIdentidad || 0);
-                    }
-                  }}
+                  onClick={() => void enviarExpediente()}
                 >
-                  Revisar expediente
+                  {ocupado ? "Enviando expediente…" : "Enviar expediente a Subdirección"}
                 </button>
-                <button
+                {!!cuenta.archivosExpediente?.length && <button
                   className={boton}
                   disabled={ocupado}
                   onClick={() => {
                     setErrorExpediente("");
                     setMensaje("");
                     setArchivos(cuenta.archivosExpediente || []);
-                    setRevision(null);
                   }}
                 >
-                  Restaurar adjuntos
-                </button>
+                  Restaurar documentos guardados
+                </button>}
               </div>
-              )}
             </>
           )}
           <p className="text-xs text-neutral-500">

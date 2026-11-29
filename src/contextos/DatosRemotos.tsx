@@ -291,6 +291,15 @@ function DatosDeSesion({ children, usuarioActual }: {
         elementosPendientes: pendientes,
       };
     },
+    crearEventoInstitucionalDirecto: async (datos: Partial<Evento>) => {
+      const idArchivoCartel = await guardarCartelRemoto(datos.urlImagen);
+      if (!idArchivoCartel) throw new Error('Adjunta el cartel del evento antes de publicar.');
+      const respuesta = await api<{id: string}>('/organizacion/eventos-institucionales', {
+        metodo: 'POST', datos: { ...datos, idArchivoCartel },
+      });
+      await actualizarTrasGuardar();
+      return { ...datos, id: respuesta.id } as Evento;
+    },
     crearSolicitud: (d: SolicitudEvento) => crearSolicitud(d, true),
     guardarBorradorSolicitud: (d: SolicitudEvento) => crearSolicitud(d, false),
     dictaminarSolicitud: dictaminar,

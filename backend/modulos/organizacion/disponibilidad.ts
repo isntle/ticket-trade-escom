@@ -41,7 +41,7 @@ export async function consultarAgendaRecintos(
   if (!fechaRecintoValida(fecha)) fallo("Selecciona una fecha válida.");
   if (idRecinto) idEntero(idRecinto);
   const excluir = await exclusionesAutorizadas(c, u, contexto);
-  const recintos = (await c.query(`SELECT id_recinto::text id,nombre FROM ticket_trade."Recinto" WHERE ($1::bigint IS NULL OR id_recinto=$1) ORDER BY id_recinto`, [idRecinto || null])).rows;
+  const recintos = (await c.query(`SELECT id_recinto::text id,nombre,NOT EXISTS(SELECT 1 FROM infra.estado_recinto er WHERE er.id_recinto=r.id_recinto AND NOT er.activo) activo FROM ticket_trade."Recinto" r WHERE ($1::bigint IS NULL OR id_recinto=$1) ORDER BY id_recinto`, [idRecinto || null])).rows;
   if (idRecinto && !recintos.length) fallo("El recinto no está disponible.", 404);
   const ids = recintos.map((r) => r.id);
   const eventos = (await c.query(`SELECT a.id_actividad::text id,a.id_recinto::text recinto,to_char(a.hora_inicio,'HH24:MI') inicio,to_char(a.hora_fin,'HH24:MI') fin,
@@ -57,9 +57,10 @@ export async function consultarAgendaRecintos(
     AND (b.finalizado_en IS NULL OR b.finalizado_en>b.inicio)
     AND b.inicio<($1::date+interval '1 day') AT TIME ZONE 'America/Mexico_City'
     AND coalesce(b.finalizado_en,'infinity'::timestamptz)>($1::date::timestamp) AT TIME ZONE 'America/Mexico_City' ORDER BY b.inicio`, [fecha, ids])).rows;
-  const clases = (await c.query(`SELECT a.id_actividad_interna::text id,a.id_recinto::text recinto,to_char(a.hora_inicio,'HH24:MI') inicio,to_char(a.hora_fin,'HH24:MI') fin
-    FROM ticket_trade."ActividadInterna" a JOIN ticket_trade."DiaActividadInterna" d USING(id_actividad_interna)
+  const clases = (await c.query(`SELECT a.id_actividad_interna::text id,a.id_recinto::text recinto,to_char(a.hora_inicio,'HH24:MI') inicio,to_char(a.hora_fin,'HH24:MI') fin,od.titulo,od.descripcion
+    FROM ticket_trade."ActividadInterna" a LEFT JOIN infra.ocupacion_detalle od USING(id_actividad_interna) JOIN ticket_trade."DiaActividadInterna" d USING(id_actividad_interna)
     WHERE a.id_recinto=ANY($2::bigint[]) AND $1::date BETWEEN a.inicio_vigencia AND a.fin_vigencia
+    AND NOT EXISTS(SELECT 1 FROM infra.ocupacion_detalle od WHERE od.id_actividad_interna=a.id_actividad_interna AND od.cancelada_en IS NOT NULL)
     AND d.dia_semana=EXTRACT(ISODOW FROM $1::date) AND NOT EXISTS(SELECT 1 FROM ticket_trade."DiaInhabil" i WHERE i.fecha=$1::date) ORDER BY a.hora_inicio`, [fecha, ids])).rows;
   const inicioDia = Date.parse(fecha + "T00:00:00-06:00");
   return {
@@ -71,6 +72,11 @@ export async function consultarAgendaRecintos(
         titulo: revisor(u) || e.titular === u.id || e.visibilidad === "Público" ? e.titulo : "Actividad autorizada",
         descripcion: revisor(u) || e.titular === u.id || e.visibilidad === "Público" ? e.actividad : undefined,
       }));
+      if (!r.activo) ocupaciones.push({
+        id: "recinto-inactivo-" + r.id, idRecinto: r.id, nombreRecinto: r.nombre, fecha,
+        horaInicio: "00:00", horaFin: "24:00", tipo: "bloqueo", fuente: "bloqueo", informativa: false,
+        titulo: "Recinto desactivado por Administración",
+      });
       for (const b of bloqueos.filter((b) => b.recinto === r.id)) {
         const inicio = Math.max(0, Math.floor((new Date(b.inicio).getTime() - inicioDia) / 60000));
         const fin = Math.min(1440, b.fin ? Math.ceil((new Date(b.fin).getTime() - inicioDia) / 60000) : 1440);
@@ -82,8 +88,8 @@ export async function consultarAgendaRecintos(
       }
       ocupaciones.push(...clases.filter((a) => a.recinto === r.id).map((a): OcupacionDisponibilidad => ({
         id: "clase-" + a.id, idRecinto: r.id, nombreRecinto: r.nombre, fecha, horaInicio: a.inicio, horaFin: a.fin,
-        tipo: "clase", fuente: "clase", informativa: true, titulo: "Horario académico informativo",
-        descripcion: "Coincidencia informativa para la decisión de Subdirección.",
+        tipo: "clase", fuente: "clase", informativa: true, titulo: a.titulo || "Horario académico informativo",
+        descripcion: a.descripcion || "Coincidencia informativa para la decisión de Subdirección.",
       })));
       ocupaciones.sort((a, b) => a.horaInicio.localeCompare(b.horaInicio) || a.id.localeCompare(b.id));
       return { id: r.id, nombre: r.nombre, ocupaciones, franjasLibres: franjasLibresRecinto(ocupaciones, MARGEN_SEPARACION_RECINTOS) };
@@ -95,6 +101,8 @@ export async function revisarDisponibilidadServidor(
   c: Cliente, u: Usuario, actividades: ActividadDisponibilidad[], contexto: Exclusiones = {},
 ): Promise<RevisionDisponibilidad> {
   actividades = actividadesParaDisponibilidad(actividades);
+  const inactivos = await c.query('SELECT id_recinto FROM infra.estado_recinto WHERE NOT activo AND id_recinto=ANY($1::bigint[])', [actividades.map(a => a.idRecinto)]);
+  if (inactivos.rows.length) fallo("Uno de los recintos está desactivado. Selecciona otro recinto.", 409);
   const agendas = new Map<string, AgendaDisponibilidad>();
   for (const fecha of new Set(actividades.map((a) => a.fecha))) agendas.set(fecha, await consultarAgendaRecintos(c, u, fecha, undefined, contexto));
   const revisiones = actividades.map((a, indice) => {

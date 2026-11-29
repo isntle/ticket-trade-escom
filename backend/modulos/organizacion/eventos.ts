@@ -56,6 +56,8 @@ async function comprobarBloqueo(
   inicio: string,
   fin: string,
 ) {
+  const estado = await c.query('SELECT 1 FROM infra.estado_recinto WHERE id_recinto=$1 AND NOT activo', [recinto]);
+  if (estado.rowCount) fallo("El recinto está desactivado. Selecciona otro recinto.", 409);
   const r = await c.query(
     `SELECT 1 FROM ticket_trade."BloqueoRecinto" WHERE id_recinto=$1 AND (finalizado_en IS NULL OR finalizado_en>inicio) AND inicio < ($2::date+$4::time) AT TIME ZONE 'America/Mexico_City' AND coalesce(finalizado_en,'infinity'::timestamptz)>($2::date+$3::time) AT TIME ZONE 'America/Mexico_City' LIMIT 1`,
     [recinto, fecha, inicio, fin],

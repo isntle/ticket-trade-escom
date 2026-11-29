@@ -67,6 +67,68 @@ test('Sprint 9 PostgreSQL: calendario persistente, plazos anteriores, roles y bl
     t.diagnostic(JSON.stringify({ plazoAnteriorConservado: true, nuevasSolicitudesUsanCalendarioGuardado: true }));
   });
 
+  await t.test('Administración cambia el estado persistente del recinto con control de versión', async () => {
+    const id = recintos[0];
+    const ruta = '/organizacion/recintos/' + id + '/estado';
+    assert.equal((await pedir(ruta, sub.cookie, { activo: false, version: 0 }, 'PUT')).status, 403);
+    assert.equal((await pedir(ruta, organizador.cookie, { activo: false, version: 0 }, 'PUT')).status, 403);
+    await bien(await pedir(ruta, admin.cookie, { activo: false, version: 0 }, 'PUT'));
+    const leer = async () => (await bien(await pedir('/recintos'))).find((r: any) => r.id === id);
+    assert.equal((await leer()).activo, false);
+    assert.equal((await leer()).version, 1);
+    assert.equal((await pedir(ruta, admin.cookie, { activo: true, version: 0 }, 'PUT')).status, 409);
+    assert.equal((await pedir('/organizacion/solicitudes', organizador.cookie, {
+      tituloEvento: 'Recinto desactivado', descripcionEvento: 'Revisión de disponibilidad', categoria: 'Conferencia',
+      visibilidad: 'publico', correoContacto: 'agenda@example.invalid', telefonoContacto: '5555555555', idArchivoCartel: cartel, enviar: true,
+      fechasSolicitadas: [{ idRecinto: id, fecha: '2099-11-17', horaInicio: '14:00', horaFin: '15:00', asistenciaEstimada: 10, modalidadAsistencia: 'registro' }],
+    })).status, 409);
+    await bien(await pedir(ruta, admin.cookie, { activo: true, version: 1 }, 'PUT'));
+    assert.equal((await leer()).activo, true);
+  });
+
+  await t.test('catálogo y ocupaciones internas se guardan para otras sesiones y respetan permisos', async () => {
+    const id=recintos[5];
+    const original=(await bien(await pedir('/recintos'))).find((r:any)=>r.id===id);
+    const cambios={...original,nombre:'Sala de pruebas actualizada',codigo:'REC-EDITADO-9',descripcion:'Descripción guardada',ubicacion:'Edificio A',indicaciones:'Acceso principal',equipamiento:['Pantalla'],version:original.version};
+    assert.equal((await pedir('/organizacion/recintos/'+id,sub.cookie,cambios,'PUT')).status,403);
+    await bien(await pedir('/organizacion/recintos/'+id,admin.cookie,cambios,'PUT'));
+    const actualizado=(await bien(await pedir('/recintos'))).find((r:any)=>r.id===id);
+    assert.equal(actualizado.ubicacion,'Edificio A');
+    assert.deepEqual(actualizado.equipamiento,['Pantalla']);
+    assert.equal((await pedir('/organizacion/recintos/'+id,admin.cookie,cambios,'PUT')).status,409);
+    const ocupacion={idRecinto:id,titulo:'Clase de redes',descripcion:'Práctica de conectividad',fechaInicio:'2099-12-10',fechaFin:'2099-12-10',horaInicio:'14:00',horaFin:'15:00'};
+    assert.equal((await pedir('/organizacion/ocupaciones',organizador.cookie,ocupacion)).status,403);
+    const creada=await bien(await pedir('/organizacion/ocupaciones',admin.cookie,ocupacion),201);
+    assert.equal((await pedir('/organizacion/ocupaciones',admin.cookie,ocupacion)).status,409);
+    assert.ok((await agenda(id,'2099-12-10')).ocupaciones.some((o:any)=>o.titulo==='Clase de redes'));
+    const otraSesion=await entrar(1001);
+    const estado=await bien(await pedir('/estado',otraSesion.cookie));
+    assert.ok(estado.listaOcupacionesInternas.some((o:any)=>o.id===creada.id && o.titulo==='Clase de redes'));
+    assert.equal((await pedir('/organizacion/ocupaciones/'+creada.id+'/cancelacion',sub.cookie,{})).status,403);
+    await bien(await pedir('/organizacion/ocupaciones/'+creada.id+'/cancelacion',admin.cookie,{}));
+    assert.ok(!(await agenda(id,'2099-12-10')).ocupaciones.some((o:any)=>o.id==='clase-'+creada.id));
+  });
+
+  await t.test('Subdirección publica eventos institucionales con cartel propio y rechaza horarios ocupados', async () => {
+    const id=(await pool.query(`INSERT INTO ticket_trade."Recinto"(nombre,descripcion,id_tipo_recinto,numero_salon,aforo_maximo)
+      SELECT 'Institucional aislado','Recinto de aceptación',id_tipo_recinto,'INST-AISLADO',20
+      FROM ticket_trade."TipoRecinto" WHERE nombre='Sala 14' RETURNING id_recinto::text id`)).rows[0].id;
+    const archivo=(await pool.query(`INSERT INTO ticket_trade."Archivo"(clave_almacenamiento,nombre,id_tipo_mime,tamano_bytes)
+      VALUES('prueba-cartel-institucional','institucional.jpg',(SELECT id_tipo_mime FROM ticket_trade."TipoMime" WHERE nombre='image/jpeg'),4)
+      RETURNING id_archivo::text id`)).rows[0].id;
+    await pool.query('INSERT INTO infra.archivo_contenido(id_archivo,id_cuenta_propietaria,contenido) VALUES($1,1002,$2)',[archivo,Buffer.from([255,216,255,217])]);
+    const datos={titulo:'Ceremonia académica',descripcion:'Reconocimiento a proyectos estudiantiles',idArchivoCartel:archivo,
+      fechas:[{idRecinto:id,fecha:'2099-12-12',horaInicio:'16:00',horaFin:'17:00'}]};
+    assert.equal((await pedir('/organizacion/eventos-institucionales',admin.cookie,datos)).status,403);
+    assert.equal((await pedir('/organizacion/eventos-institucionales',sub.cookie,{...datos,idArchivoCartel:cartel})).status,422);
+    const creado=await bien(await pedir('/organizacion/eventos-institucionales',sub.cookie,datos),201);
+    const publicado=(await bien(await pedir('/eventos'))).find((e:any)=>e.id===creado.id);
+    assert.equal(publicado.estado,'publicado');
+    assert.equal(publicado.fechas[0].modalidadAsistencia,'libre');
+    assert.equal((await pedir('/organizacion/eventos-institucionales',sub.cookie,datos)).status,409);
+    assert.equal((await pool.query('SELECT count(*)::int n FROM ticket_trade."Evento" WHERE titulo=$1',[datos.titulo])).rows[0].n,1);
+  });
+
   await t.test('calendario valida rol, fechas reales, versión y dos escrituras competidoras', async () => {
     const actual = await bien(await pedir('/organizacion/calendario', admin.cookie));
     assert.equal((await pedir('/organizacion/calendario')).status, 401);
@@ -122,6 +184,55 @@ test('Sprint 9 PostgreSQL: calendario persistente, plazos anteriores, roles y bl
     const despues = (await pool.query(`SELECT r.id_reservacion,b.codigo_qr,er.nombre estado FROM ticket_trade."Reservacion" r JOIN ticket_trade."BoletoEvento" b USING(id_boleto_evento)
       JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo) JOIN ticket_trade."EstadoReservacion" er USING(id_estado_reservacion) WHERE cp.id_actividad=$1`, [actividad])).rows;
     assert.deepEqual(despues, antes);
+  });
+
+  await t.test('un bloqueo de recinto sin afectación registrada cierra la cartelera y la taquilla hasta su cierre', async () => {
+    const recinto = recintos[0];
+    const s = await solicitud(recinto, '2099-11-24');
+    await bien(await pedir('/organizacion/solicitudes/' + s.id + '/resolucion', sub.cookie, { decision: 'Aprobada', version: 1 }));
+    const actividad = (await pool.query('SELECT id_actividad::text id FROM ticket_trade."Actividad" WHERE id_evento=$1', [s.idEvento])).rows[0].id;
+    const { rows: [bloqueo] } = await pool.query(`INSERT INTO ticket_trade."BloqueoRecinto"
+      (id_recinto,id_tipo_bloqueo_recinto,inicio,fin_previsto,motivo,id_cuenta_responsable)
+      SELECT $1,id_tipo_bloqueo_recinto,'2099-11-23 09:00-06','2099-11-23 12:00-06','Mantenimiento previo',1001
+      FROM ticket_trade."TipoBloqueoRecinto" WHERE nombre='Mantenimiento'
+      RETURNING id_bloqueo_recinto::text id`, [recinto]);
+    const fechaCartelera = async () => (await bien(await pedir('/eventos')))
+      .find((evento: any) => evento.id === s.idEvento).fechas.find((fecha: any) => fecha.id === actividad);
+
+    assert.equal((await fechaCartelera()).suspendida, true);
+    assert.equal((await fechaCartelera()).estadoInscripciones, 'cerradas');
+    assert.equal((await pedir(`/taquilla/actividades/${actividad}/disponibilidad`)).status, 404);
+    assert.equal((await pedir('/taquilla/apartados', asistente.cookie, { idActividad: actividad })).status, 409);
+
+    await bien(await pedir('/organizacion/bloqueos/' + bloqueo.id + '/cancelacion', admin.cookie, {
+      motivo: 'El recinto ya está disponible', version: 1,
+    }));
+    assert.equal((await fechaCartelera()).suspendida, false);
+    assert.equal((await fechaCartelera()).estadoInscripciones, 'abiertas');
+    assert.equal((await bien(await pedir(`/taquilla/actividades/${actividad}/disponibilidad`))).disponibles, 10);
+    const apartado = await bien(await pedir('/taquilla/apartados', asistente.cookie, { idActividad: actividad }), 201);
+    await bien(await pedir('/taquilla/apartados/' + apartado.id + '/confirmacion', asistente.cookie, {}), 201);
+    const reservasAntes = (await pool.query('SELECT count(*)::int n FROM ticket_trade."Reservacion" r JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo) WHERE cp.id_actividad=$1', [actividad])).rows[0].n;
+    const version = (await bien(await pedir('/recintos'))).find((r: any) => r.id === recinto).version;
+    await bien(await pedir('/organizacion/recintos/' + recinto + '/estado', admin.cookie, { activo: false, version }, 'PUT'));
+    assert.equal((await fechaCartelera()).suspendida, true);
+    assert.equal((await fechaCartelera()).estadoInscripciones, 'cerradas');
+    assert.equal((await pedir(`/taquilla/actividades/${actividad}/disponibilidad`)).status, 404);
+    assert.equal((await pedir('/taquilla/apartados', organizador.cookie, { idActividad: actividad })).status, 409);
+    assert.ok((await agenda(recinto, '2099-11-24')).ocupaciones.some((o: any) => o.titulo === 'Recinto desactivado por Administración'));
+    const eventoPublicado = (await bien(await pedir('/eventos', sub.cookie))).find((e: any) => e.id === s.idEvento);
+    assert.equal((await pedir('/organizacion/eventos/' + s.idEvento + '/actividades', sub.cookie, {
+      version: eventoPublicado.versionServidor, motivo: 'Comprobar recinto desactivado',
+      actividad: { nombreActividad: 'Nueva actividad', descripcionActividad: 'Validación de estado del recinto',
+        fecha: '2099-11-25', horaInicio: '14:00', horaFin: '15:00', idRecinto: recinto,
+        modalidadAsistencia: 'registro', asistenciaEstimada: 10 },
+    })).status, 409);
+
+    assert.equal((await pool.query('SELECT count(*)::int n FROM ticket_trade."Reservacion" r JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo) WHERE cp.id_actividad=$1', [actividad])).rows[0].n, reservasAntes);
+    await bien(await pedir('/organizacion/recintos/' + recinto + '/estado', admin.cookie, { activo: true, version: version + 1 }, 'PUT'));
+    assert.equal((await fechaCartelera()).suspendida, false);
+    assert.equal((await bien(await pedir(`/taquilla/actividades/${actividad}/disponibilidad`))).disponibles, 9);
+
   });
 
   await t.test('clases informativas se muestran y no impiden guardar un bloqueo autorizado', async () => {

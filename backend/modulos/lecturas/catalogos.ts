@@ -1,3 +1,4 @@
+import { SQL_AFECTACION_PENDIENTE, SQL_BLOQUEO_RECINTO } from "../../bd/bloqueoActividad.js";
 import {SQL_VERSION_EVENTO} from "../organizacion/version.js";
 import { pool, modoBaseDatos } from "../../bd/pool.js";
 export async function leerRecintos() {
@@ -5,11 +6,14 @@ export async function leerRecintos() {
       SELECT
         r.id_recinto::text AS id,
         r.nombre,
-        r.descripcion,
+        r.descripcion, rd.ubicacion, rd.indicaciones, rd.equipamiento,
         r.numero_salon AS "numeroSalon",
         r.aforo_maximo AS "aforoMaximo",
+        coalesce(er.activo,true) AS activo, coalesce(er.version,0) AS version,
         tr.nombre AS tipo
       FROM ticket_trade."Recinto" r
+      LEFT JOIN infra.recinto_detalle rd USING(id_recinto)
+      LEFT JOIN infra.estado_recinto er USING(id_recinto)
       JOIN ticket_trade."TipoRecinto" tr ON tr.id_tipo_recinto = r.id_tipo_recinto
       ORDER BY r.id_recinto;
     `;
@@ -29,12 +33,13 @@ export async function leerRecintos() {
       codigo: r.numeroSalon || `REC-${r.id}`,
       tipo,
       capacidad: Number(r.aforoMaximo) || 0,
-      ubicacion: r.numeroSalon ? r.numeroSalon : "",
-      indicaciones: "",
-      equipamiento: [],
+      ubicacion: r.ubicacion || r.numeroSalon || "",
+      indicaciones: r.indicaciones || "",
+      equipamiento: r.equipamiento || [],
       descripcion: r.descripcion || "",
       permiteEliminarAsientos: tipo === "sala",
-      activo: true,
+      activo: r.activo,
+      version: r.version,
     };
   });
 
@@ -99,11 +104,13 @@ export async function leerEventos(usuario: any = null, eventoEnlace?: string) {
         to_char(a.hora_fin, 'HH24:MI') AS "horaFin",
         a.id_recinto::text AS "idRecinto",
         a.aforo_solicitado AS "aforoMaximo",
+        NOT EXISTS(SELECT 1 FROM infra.estado_recinto er WHERE er.id_recinto=a.id_recinto AND NOT er.activo) AS "recintoActivo",
         (a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City' AS "limiteInscripciones",
         ta.nombre AS "tipoAcceso",
         ea.nombre AS "estadoActividad",
-        (SELECT af.id_bloqueo_recinto::text FROM ticket_trade."AfectacionActividad" af
-          WHERE af.id_actividad=a.id_actividad AND af.resuelta_en IS NULL ORDER BY af.id_bloqueo_recinto DESC LIMIT 1) AS "idBloqueoSuspension"
+        COALESCE(${SQL_AFECTACION_PENDIENTE},
+          CASE WHEN a.id_evento = ANY($2::bigint[]) THEN ${SQL_BLOQUEO_RECINTO} END
+        )::text AS "idBloqueoSuspension"
       FROM ticket_trade."Actividad" a
       JOIN ticket_trade."TipoAcceso" ta ON ta.id_tipo_acceso = a.id_tipo_acceso
       JOIN ticket_trade."EstadoActividad" ea ON ea.id_estado_actividad = a.id_estado_actividad
@@ -111,7 +118,7 @@ export async function leerEventos(usuario: any = null, eventoEnlace?: string) {
       ORDER BY a.fecha, a.hora_inicio;
     `;
   const [resActividades, resItinerarios, resHistorial] = await Promise.all([
-    pool.query(consultaActividades, [idsEventos]),
+    pool.query(consultaActividades, [idsEventos, resEventos.rows.filter(e => e.estado === "Publicado").map(e => e.id)]),
     pool.query(
       `SELECT i.id_evento::text "idEvento", to_char(i.fecha,'YYYY-MM-DD') fecha,
               i.id_archivo::text "idArchivo", a.nombre, a.clave_almacenamiento
@@ -163,12 +170,13 @@ export async function leerEventos(usuario: any = null, eventoEnlace?: string) {
       modalidadAsistencia: modalidad,
       asistenciaEstimada: act.aforoMaximo,
       esFinalConfirmado: false,
-      suspendida: act.estadoActividad === "Suspendida",
+      suspendida: !act.recintoActivo || act.estadoActividad === "Suspendida" ||
+        (act.estadoActividad === "Programada" && Boolean(act.idBloqueoSuspension)),
       idBloqueoSuspension: act.idBloqueoSuspension || undefined,
       cancelada: act.estadoActividad === "Cancelada",
       ponentes: [],
       fechaLimiteInscripciones: new Date(act.limiteInscripciones).toISOString(),
-      estadoInscripciones: act.estadoActividad === "Programada" && !act.idBloqueoSuspension &&
+      estadoInscripciones: act.estadoActividad === "Programada" && act.recintoActivo && !act.idBloqueoSuspension &&
         new Date(act.limiteInscripciones).getTime() > Date.now() ? "abiertas" : "cerradas",
     };
 

@@ -213,9 +213,9 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
     const ventana = window.open('', '_blank');
     if (!ventana) { mostrarNotificacion('Ventana bloqueada', 'Permite ventanas emergentes para imprimir la constancia operativa.', 'advertencia'); return; }
     ventana.opener = null;
-    const filas = evento.fechas.map((dia, indice) => `<tr><td>Día ${indice + 1}</td><td>${escapar(dia.fecha)}</td><td>${escapar(dia.horaInicio)}–${escapar(dia.horaFin)}</td><td>${escapar(obtenerNombreRecinto(dia.idRecinto))}</td><td>${dia.cancelada ? 'Cancelado' : 'Programado'}</td></tr>`).join('');
+    const filas = evento.fechas.map((dia, indice) => `<tr><td>Día ${indice + 1}</td><td>${escapar(dia.fecha)}</td><td>${escapar(dia.horaInicio)}–${escapar(dia.horaFin)}</td><td>${escapar(obtenerNombreRecinto(dia.idRecinto))}</td><td>${dia.cancelada ? 'Cancelado' : dia.suspendida || dia.idBloqueoSuspension ? 'Suspendido' : 'Programado'}</td></tr>`).join('');
     ventana.document.write(`<!doctype html><html lang="es"><meta charset="utf-8"><title>Constancia operativa · ${escapar(evento.titulo)}</title><style>body{font:14px Arial,sans-serif;margin:48px;color:#222}h1{font-size:24px}p{line-height:1.5}.folio{font-family:monospace;color:#555}table{border-collapse:collapse;width:100%;margin-top:24px}td,th{border:1px solid #bbb;padding:10px;text-align:left}th{background:#f3f3f3}.nota{margin-top:32px;color:#666;font-size:11px}@media print{body{margin:20mm}}</style><h1>Constancia operativa del evento</h1>
-        {puedeGestionar && rolActivo==='subdireccion' && evento.estado!=='cancelado' && <NuevaActividadEvento evento={evento}/>}<p class="folio">Folio local: ${escapar(evento.id)} · Estado: ${escapar(evento.estado)}</p><h2>${escapar(evento.titulo)}</h2><p>${escapar(evento.descripcion)}</p><p>Organiza: ${escapar(evento.nombreOrganizador)} · Modalidad: ${escapar(evento.modalidadAsistencia)}</p><table><thead><tr><th>Día</th><th>Fecha</th><th>Horario</th><th>Recinto</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table><p class="nota">Documento de consulta generado desde los datos locales de Ticket Trade.</p></html>`);
+        <p class="folio">Folio: ${escapar(evento.id)} · Estado: ${escapar(evento.estado)}</p><h2>${escapar(evento.titulo)}</h2><p>${escapar(evento.descripcion)}</p><p>Organiza: ${escapar(evento.nombreOrganizador)} · Modalidad: ${escapar(evento.modalidadAsistencia)}</p><table><thead><tr><th>Día</th><th>Fecha</th><th>Horario</th><th>Recinto</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table><p class="nota">Documento de consulta generado por Ticket Trade.</p></html>`);
     ventana.document.close();
     ventana.focus();
     ventana.print();
@@ -387,6 +387,8 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
             : <Calendar className="absolute left-1/2 top-1/2 size-20 -translate-x-1/2 -translate-y-1/2 text-rose-200/35" aria-hidden="true" />}
         </div>
       </header>
+
+      {puedeGestionar && rolActivo==='subdireccion' && evento.estado!=='cancelado' && <NuevaActividadEvento evento={evento}/>}
 
       <nav aria-label="Secciones de gestión del evento" className="mb-7 flex flex-wrap items-center gap-2 border-b border-neutral-200 py-3">
         {secciones.map(seccion => (

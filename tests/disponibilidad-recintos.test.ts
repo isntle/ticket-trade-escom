@@ -17,7 +17,8 @@ function cliente(datos: Datos = {}) {
   const c = { query: async (sql: string, valores: unknown[] = []) => {
     consultas.push({ sql, valores });
     let rows: any[];
-    if (sql.includes('FROM ticket_trade."Recinto"')) rows = [{ id: "1", nombre: "Sala" }, { id: "2", nombre: "Laboratorio" }].filter((r) => !valores[0] || r.id === valores[0]);
+    if (sql.includes('FROM ticket_trade."Recinto"')) rows = [{ id: "1", nombre: "Sala", activo: true }, { id: "2", nombre: "Laboratorio", activo: true }].filter((r) => !valores[0] || r.id === valores[0]);
+    else if (sql.includes("FROM infra.estado_recinto")) rows = [];
     else if (sql.includes('FROM ticket_trade."ActividadInterna"')) rows = datos.clases || [];
     else if (sql.includes('FROM ticket_trade."BloqueoRecinto"')) rows = datos.bloqueos || [];
     else if (sql.includes("SELECT a.id_actividad::text id")) rows = datos.eventos || [];

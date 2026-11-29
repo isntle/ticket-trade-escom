@@ -1,3 +1,4 @@
+import { SQL_BLOQUEO_ACTIVIDAD } from "../../bd/bloqueoActividad.js";
 import { Router } from "express";
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
@@ -170,19 +171,7 @@ routerEspeciales.post(
                 ea.nombre estado,
                 ee.nombre estado_evento,
                 e.id_cuenta_organizadora::text organizador,
-                EXISTS(
-                  SELECT 1 FROM ticket_trade."AfectacionActividad" af
-                   WHERE af.id_actividad = a.id_actividad AND af.resuelta_en IS NULL
-                ) afectada,
-                EXISTS(
-                  SELECT 1 FROM ticket_trade."BloqueoRecinto" br
-                    JOIN ticket_trade."TipoBloqueoRecinto" tb USING(id_tipo_bloqueo_recinto)
-                   WHERE br.id_recinto = a.id_recinto
-                     AND br.finalizado_en IS NULL
-                     AND tb.nombre IN ('Institucional', 'Fuera de servicio')
-                     AND br.inicio < ((a.fecha + a.hora_fin) AT TIME ZONE 'America/Mexico_City')
-                     AND (br.fin_previsto IS NULL OR br.fin_previsto > ((a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City'))
-                ) bloqueada,
+                (${SQL_BLOQUEO_ACTIVIDAD} IS NOT NULL) afectada,
                 (a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City' inicio
            FROM ticket_trade."Actividad" a
            JOIN ticket_trade."Evento" e USING(id_evento)
@@ -241,7 +230,7 @@ routerEspeciales.post(
           409,
         );
       }
-      if (a.estado !== "Programada" || a.afectada || a.bloqueada) {
+      if (a.estado !== "Programada" || a.afectada) {
         fallo(
           "ERR-TR-10 · La actividad está cancelada o suspendida y no permite emitir boletos especiales.",
           409,

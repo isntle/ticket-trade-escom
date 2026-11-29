@@ -403,6 +403,14 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
   return {
     listaEventos: eventos,
     listaRecintos: recintos,
+    listaOcupacionesInternas: revisor ? (await pool.query(`SELECT a.id_actividad_interna::text id,
+      a.id_recinto::text "idRecinto",coalesce(d.titulo,'Clase u ocupación interna') titulo,coalesce(d.descripcion,'') descripcion,
+      to_char(a.inicio_vigencia,'YYYY-MM-DD') "fechaInicio",to_char(a.fin_vigencia,'YYYY-MM-DD') "fechaFin",
+      to_char(a.hora_inicio,'HH24:MI') "horaInicio",to_char(a.hora_fin,'HH24:MI') "horaFin",
+      coalesce(c.nombres,'Administración') responsable,d.creada_en "fechaCreacion",
+      CASE WHEN d.cancelada_en IS NULL THEN 'activa' ELSE 'cancelada' END estado
+      FROM ticket_trade."ActividadInterna" a LEFT JOIN infra.ocupacion_detalle d USING(id_actividad_interna)
+      LEFT JOIN ticket_trade."Cuenta" c ON c.id_cuenta=d.id_cuenta ORDER BY a.inicio_vigencia DESC,a.id_actividad_interna DESC`)).rows : [],
     listaSolicitudes: solicitudes,
     listaArreglos: arreglos,
     listaReservaciones: [...reservaciones, ...apartados],
@@ -413,7 +421,6 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     listaEspera: [],
     listaIntencionesAsistencia: await leerIntenciones(u?.id),
     listaClasesRegulares: [],
-    listaOcupacionesInternas: [],
     calendarioRevision: configuracion.calendario,
     periodos,
   };

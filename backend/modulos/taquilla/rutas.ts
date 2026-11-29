@@ -1,3 +1,4 @@
+import { SQL_BLOQUEO_ACTIVIDAD } from "../../bd/bloqueoActividad.js";
 import { routerAvisosCupo, despacharAvisosCupo, procesarAvisosCupo } from "./avisosCupo.js";
 import { routerIntenciones } from "./intenciones.js";
 import {liberarApartadosVencidos} from "../../bd/apartados.js";
@@ -26,7 +27,7 @@ const bloquear=liberarApartadosVencidos;
 async function actividad(c: PoolClient, id: string) {
   const r = await c.query(
     `SELECT a.*,a.id_evento::text evento,ta.nombre acceso,ea.nombre estado,ee.nombre estado_evento,v.nombre visibilidad,e.token_enlace_privado,
-    EXISTS(SELECT 1 FROM ticket_trade."AfectacionActividad" af WHERE af.id_actividad=a.id_actividad AND af.resuelta_en IS NULL) afectada,
+    (${SQL_BLOQUEO_ACTIVIDAD} IS NOT NULL) afectada,
     (a.fecha+a.hora_inicio) AT TIME ZONE 'America/Mexico_City' inicio,(a.fecha+a.hora_fin) AT TIME ZONE 'America/Mexico_City' fin
     FROM ticket_trade."Actividad" a JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."TipoAcceso" ta USING(id_tipo_acceso)
     JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad) JOIN ticket_trade."EstadoEvento" ee ON ee.id_estado_evento=e.id_estado_evento
@@ -37,7 +38,9 @@ async function actividad(c: PoolClient, id: string) {
   return r.rows[0];
 }
 function reservable(a: any, token?: unknown) {
-  if (a.estado !== "Programada" || a.estado_evento !== "Publicado" || a.afectada)
+  if (a.afectada || a.estado === "Suspendida")
+    fallo("La actividad está suspendida por un bloqueo del recinto.", 409);
+  if (a.estado !== "Programada" || a.estado_evento !== "Publicado")
     fallo("La actividad no está disponible.", 409);
   if (a.visibilidad === "Privado" && !tokenPrivadoValido(token, a.token_enlace_privado))
     fallo("Se requiere el enlace privado.", 403);
@@ -94,10 +97,7 @@ routerTaquilla.get(
         JOIN ticket_trade."VisibilidadEvento" v USING (id_visibilidad_evento)
         WHERE a.id_actividad = $1 AND ee.nombre = 'Publicado' AND ea.nombre = 'Programada'
           AND (a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City' > statement_timestamp()
-          AND NOT EXISTS (
-            SELECT 1 FROM ticket_trade."AfectacionActividad" af
-            WHERE af.id_actividad = a.id_actividad AND af.resuelta_en IS NULL
-          )
+          AND ${SQL_BLOQUEO_ACTIVIDAD} IS NULL
           AND (v.nombre = 'Público' OR (v.nombre = 'Privado' AND e.token_enlace_privado = $2))
       ), ocupacion AS (
         SELECT cp.id_compromiso_cupo, s.id_lugar_actividad::text lugar,

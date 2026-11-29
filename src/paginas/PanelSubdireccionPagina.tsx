@@ -1,3 +1,4 @@
+import { EditorCartel } from "../componentes/eventos/EditorCartel";
 import { GestionBloqueos } from '../componentes/recintos/GestionBloqueos';
 import { apiActiva } from '../servicios/modoDatos';
 import {
@@ -52,12 +53,15 @@ export const PanelSubdireccionPagina: React.FC<
   const esSubdireccion = Boolean(usuarioActual?.roles.includes("subdireccion"));
   const { mostrarNotificacion } = useNotificaciones();
 
+  const [cartelDirecto,setCartelDirecto] = useState('');
+  const [estadoCartel,setEstadoCartel] = useState({cargando:false,error:''});
+  const [publicandoDirecto,setPublicandoDirecto] = useState(false);
   const [pestañaActiva, setPestañaActiva] = useState<
     "solicitudes" | "agenda" | "bloqueos" | "evento_directo"
-  >(apiActiva && initialTab === "evento_directo" ? "solicitudes" : initialTab);
+  >(initialTab);
 
   useEffect(() => {
-    setPestañaActiva(apiActiva && initialTab === "evento_directo" ? "solicitudes" : initialTab);
+    setPestañaActiva(initialTab);
   }, [initialTab]);
 
   const cambiarPestaña = (
@@ -92,12 +96,8 @@ export const PanelSubdireccionPagina: React.FC<
     return r ? r.nombre : "Recinto ESCOM";
   };
 
-  const manejarCrearEventoDirecto = (e: React.FormEvent) => {
+  const manejarCrearEventoDirecto = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (apiActiva) {
-      mostrarNotificacion('Utiliza una solicitud de evento', 'La creación directa de eventos aún no está disponible. Puedes enviar una solicitud de evento para su revisión.', 'advertencia');
-      return;
-    }
     if (!tituloEventoDirecto.trim() || !descripcionEventoDirecto.trim()) {
       mostrarNotificacion(
         "Datos incompletos",
@@ -119,14 +119,17 @@ export const PanelSubdireccionPagina: React.FC<
       );
       return;
     }
-    if (consultaDirecta.remota) { mostrarNotificacion('Operación pendiente de conexión','El alta directa de eventos institucionales todavía no está conectada al servidor. No se creó un evento.','advertencia'); return; }
+    if (publicandoDirecto) return;
+    if (apiActiva && (!cartelDirecto || estadoCartel.cargando || estadoCartel.error)) {
+      mostrarNotificacion('Adjunta el cartel', estadoCartel.error || 'Selecciona una imagen y espera a que termine de cargar.', 'advertencia'); return;
+    }
     const disponibilidad = verificarDisponibilidadRecinto(
       recintoEventoDirecto,
       fechaEventoDirecto,
       horaInicioEventoDirecto,
       horaFinEventoDirecto,
     );
-    if (!disponibilidad.disponible) {
+    if (!consultaDirecta.remota && !disponibilidad.disponible) {
       mostrarNotificacion(
         "Recinto no disponible",
         disponibilidad.motivo || "Selecciona otro día o recinto.",
@@ -135,8 +138,10 @@ export const PanelSubdireccionPagina: React.FC<
       return;
     }
 
+    setPublicandoDirecto(true);
     try {
-    const nuevo = crearEventoInstitucionalDirecto({
+    const nuevo = await crearEventoInstitucionalDirecto({
+      urlImagen: cartelDirecto,
       titulo: tituloEventoDirecto,
       descripcion: descripcionEventoDirecto,
       categoria: "Institucional",
@@ -164,7 +169,7 @@ export const PanelSubdireccionPagina: React.FC<
       "exito",
     );
     navigate(`/organizador/eventos/${nuevo.id}`);
-    } catch(error){mostrarNotificacion('No se creó el evento',error instanceof Error?error.message:'No se pudo guardar el evento.','error');}
+    } catch(error){mostrarNotificacion('No se creó el evento',error instanceof Error?error.message:'No se pudo guardar el evento.','error');} finally { setPublicandoDirecto(false); }
   };
 
   return (
@@ -264,7 +269,7 @@ export const PanelSubdireccionPagina: React.FC<
           <span>Bloqueos de recintos ({listaBloqueos.length})</span>
         </button>
 
-        {!apiActiva && esSubdireccion && (
+        {esSubdireccion && (
           <button
           type="button"
           onClick={() => cambiarPestaña("evento_directo")}
@@ -294,7 +299,7 @@ export const PanelSubdireccionPagina: React.FC<
       {pestañaActiva === 'bloqueos' && <GestionBloqueos navigate={navigate} />}
 
       {/* Pestaña: Evento Directo */}
-      {!apiActiva && esSubdireccion && pestañaActiva === "evento_directo" && (
+      {esSubdireccion && pestañaActiva === "evento_directo" && (
         <div className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-xs space-y-4 max-w-2xl">
           <h2 className="text-sm font-bold text-neutral-900 ">
             Registro Directo de Evento Institucional
@@ -309,11 +314,13 @@ export const PanelSubdireccionPagina: React.FC<
             onSubmit={manejarCrearEventoDirecto}
             className="space-y-4 text-sm"
           >
+            {apiActiva && <p className="text-neutral-600">Se publicará en la cartelera con entrada libre. Completa los datos y adjunta el cartel para publicar.</p>}
+            {apiActiva && <EditorCartel obligatorio urlImagen={cartelDirecto} alCambiar={url=>setCartelDirecto(url || "")} alCambiarEstado={setEstadoCartel}/>}
             <div>
-              <label className="block font-semibold text-neutral-700 mb-1">
+              <label htmlFor="titulo-institucional" className="block font-semibold text-neutral-700 mb-1">
                 Título del Evento Oficial *
               </label>
-              <input
+              <input id="titulo-institucional"
                 type="text"
                 required
                 value={tituloEventoDirecto}
@@ -324,10 +331,10 @@ export const PanelSubdireccionPagina: React.FC<
             </div>
 
             <div>
-              <label className="block font-semibold text-neutral-700 mb-1">
+              <label htmlFor="descripcion-institucional" className="block font-semibold text-neutral-700 mb-1">
                 Descripción
               </label>
-              <textarea
+              <textarea id="descripcion-institucional"
                 rows={3}
                 required
                 value={descripcionEventoDirecto}
@@ -339,10 +346,10 @@ export const PanelSubdireccionPagina: React.FC<
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-neutral-700 mb-1">
+                <label htmlFor="fecha-institucional" className="block font-semibold text-neutral-700 mb-1">
                   Fecha
                 </label>
-                <input
+                <input id="fecha-institucional"
                   type="date"
                   required
                   min={fechaHoyMexico()}
@@ -352,16 +359,16 @@ export const PanelSubdireccionPagina: React.FC<
                 />
               </div>
               <div>
-                <label className="block font-semibold text-neutral-700 mb-1">
+                <label htmlFor="recinto-institucional" className="block font-semibold text-neutral-700 mb-1">
                   Recinto
                 </label>
-                <select
+                <select id="recinto-institucional"
                   value={recintoEventoDirecto}
                   onChange={(e) => setRecintoEventoDirecto(e.target.value)}
                   className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl"
                 >
                   {listaRecintos
-                    .filter((r) => r.activo !== false)
+                    .filter((r) => r.activo !== false && (!apiActiva || r.tipo !== "laboratorio"))
                     .map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.nombre} ({r.capacidad} lugares)
@@ -396,10 +403,10 @@ export const PanelSubdireccionPagina: React.FC<
               </label>
             </div>
             <button
-              type="submit"
+              type="submit" disabled={publicandoDirecto || estadoCartel.cargando}
               className="boton-primario px-5 py-2.5 text-sm font-bold cursor-pointer shadow-xs"
             >
-              Crear evento y continuar
+              {publicandoDirecto ? "Publicando evento…" : "Publicar evento en cartelera"}
             </button>
           </form>
         </div>

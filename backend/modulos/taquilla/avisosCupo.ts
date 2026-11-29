@@ -1,3 +1,4 @@
+import { SQL_BLOQUEO_ACTIVIDAD } from "../../bd/bloqueoActividad.js";
 import { Router } from "express";
 import type { PoolClient } from "pg";
 import { conTransaccion, pool } from "../../bd/pool.js";
@@ -19,8 +20,7 @@ const actividadesElegibles = `
   WHERE ee.nombre='Publicado' AND ea.nombre='Programada' AND v.nombre='Público'
     AND t.nombre<>'Entrada libre'
     AND (a.fecha+a.hora_inicio) AT TIME ZONE 'America/Mexico_City' > statement_timestamp()
-    AND NOT EXISTS (SELECT 1 FROM ticket_trade."AfectacionActividad" af
-      WHERE af.id_actividad=a.id_actividad AND af.resuelta_en IS NULL)`;
+    AND ${SQL_BLOQUEO_ACTIVIDAD} IS NULL`;
 
 const hayCupo = `a.aforo_solicitado > (
           SELECT count(*) FROM ticket_trade."CompromisoCupo" cp

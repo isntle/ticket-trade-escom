@@ -284,13 +284,6 @@ export function AutenticacionPagina({
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <button
                 type="button"
-                className="text-neutral-500 hover:text-neutral-800"
-                onClick={() => setMostrar(!mostrar)}
-              >
-                {mostrar ? "Ocultar contraseña" : "Mostrar contraseña"}
-              </button>
-              <button
-                type="button"
                 className="font-medium text-[#7a132b] underline hover:text-[#630f23]"
                 onClick={() => navigate("/recuperar-password?continuar=" + encodeURIComponent(destinoInternoSeguro(new URLSearchParams(window.location.search).get("continuar"))))}
               >

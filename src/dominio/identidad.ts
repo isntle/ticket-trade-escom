@@ -126,12 +126,12 @@ export function validarExpedienteIdentidad(
       !Number.isFinite(Date.parse(a.fechaEmision)) ||
       a.fechaEmision > hoy
     )
-      return "Indica una fecha de emisión válida, no futura.";
+      return `Indica la fecha de emisión de «${a.nombre}». Debe ser una fecha válida hasta hoy.`;
     if (
       a.vigenteHasta &&
       (a.vigenteHasta < hoy || a.vigenteHasta < a.fechaEmision)
     )
-      return "Un documento está vencido o su vigencia es inválida.";
+      return `Revisa la fecha de vigencia de «${a.nombre}». El documento debe seguir vigente y vencer después de su emisión.`;
     if (["constancia","horario"].includes(a.tipo) && (!a.periodo?.trim() || !a.periodoActual))
       return "Declara el periodo escolar y confirma que la constancia o el horario corresponde al periodo actual; Subdirección revisará su correspondencia.";
     if (

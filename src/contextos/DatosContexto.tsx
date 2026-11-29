@@ -158,7 +158,7 @@ export interface ContextoDatosTipo {
     versionEsperada?: number,
   ) => { exito: boolean; error?: string };
 
-  crearEventoInstitucionalDirecto: (datosEvento: Partial<Evento>) => Evento;
+  crearEventoInstitucionalDirecto: (datosEvento: Partial<Evento>) => Evento | Promise<Evento>;
   cancelarUnidadEvento: (idEvento:string,idFecha:string|undefined,motivo:string,retirar:boolean,versionEsperada:string) => {exito:boolean;error?:string};
   revisarCambioRecinto: (peticion: Omit<PeticionCambioRecinto, 'idArreglo'>) => {exito:boolean; error?:string; propuesta?:PropuestaCambioRecinto};
   confirmarCambioRecinto: (propuesta: PropuestaCambioRecinto, aceptarReduccion:boolean) => {exito:boolean; error?:string; pendiente?:boolean};
@@ -262,9 +262,10 @@ export interface ContextoDatosTipo {
     mensaje: string;
   };
 
-  guardarRecinto: (recinto: Recinto) => void;
-  crearOcupacionInterna: (ocupacion: Omit<OcupacionInterna, 'id' | 'fechaCreacion' | 'estado'>) => OcupacionInterna;
-  cancelarOcupacionInterna: (id: string) => void;
+  guardarRecinto: (recinto: Recinto) => void | Promise<ResultadoBloqueo>;
+  cambiarEstadoRecinto?: (id: string, activo: boolean, version: number) => Promise<ResultadoBloqueo>;
+  crearOcupacionInterna: (ocupacion: Omit<OcupacionInterna, 'id' | 'fechaCreacion' | 'estado'>) => OcupacionInterna | Promise<ResultadoBloqueo>;
+  cancelarOcupacionInterna: (id: string) => void | Promise<ResultadoBloqueo>;
 
   reiniciarDatosIniciales: () => void;
 }
