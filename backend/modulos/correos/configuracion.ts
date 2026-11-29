@@ -1,10 +1,14 @@
+export function esHostLocalSmtp(host: string) {
+  return ["localhost", "127.0.0.1", "::1"].includes(host.trim().toLowerCase());
+}
+
 /** Valida el entorno sin imprimir credenciales ni abrir conexiones. */
 export function configuracionSmtp(env: NodeJS.ProcessEnv = process.env) {
   const faltantes = ["SMTP_HOST", "SMTP_FROM"].filter((k) => !env[k]?.trim());
   if (faltantes.length)
     throw Error("Falta configurar: " + faltantes.join(", ") + ".");
   const host = env.SMTP_HOST!.trim();
-  const local = ["localhost", "127.0.0.1", "::1"].includes(host);
+  const local = esHostLocalSmtp(host);
   const port = Number(env.SMTP_PORT || 587);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw Error("SMTP_PORT debe ser un puerto válido.");
@@ -40,6 +44,7 @@ export function configuracionSmtp(env: NodeJS.ProcessEnv = process.env) {
       ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD } }
       : {}),
     connectionTimeout: 10000,
+    greetingTimeout: 10000,
     socketTimeout: 20000,
     disableFileAccess: true,
     disableUrlAccess: true,

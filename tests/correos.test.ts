@@ -142,3 +142,46 @@ test("Plantillas personalizadas: sin HTML inyectado, actividades y botones corre
     /inválido/,
   );
 });
+
+test("Configuración SMTP fija greetingTimeout y contexto de correo aísla peticiones concurrentes", async () => {
+  const { configuracionSmtp, esHostLocalSmtp } =
+    await import("../backend/modulos/correos/configuracion");
+  const {
+    conContextoCorreo,
+    contextoCorreoActual,
+    esClavePrioritaria,
+    marcarPrecalentamientoCorreo,
+  } = await import("../backend/modulos/correos/servicio");
+  const conf = configuracionSmtp({
+    SMTP_HOST: "smtp.gmail.com",
+    SMTP_FROM: "Ticket Trade <pruebas@gmail.com>",
+    SMTP_PORT: "465",
+    SMTP_SECURE: "1",
+    SMTP_USER: "pruebas@gmail.com",
+    SMTP_PASSWORD: "clave",
+  });
+  assert.equal(conf.greetingTimeout, 10000);
+  assert.equal(conf.connectionTimeout, 10000);
+  assert.equal(conf.socketTimeout, 20000);
+  assert.equal(esHostLocalSmtp("smtp.gmail.com"), false);
+  assert.equal(esHostLocalSmtp("127.0.0.1"), true);
+  assert.equal(esClavePrioritaria("reserva:42"), true);
+  assert.equal(esClavePrioritaria("token:abc"), true);
+  assert.equal(esClavePrioritaria("reenvio:9:uuid"), true);
+  assert.equal(esClavePrioritaria("evento:1:2:3"), false);
+  assert.equal(esClavePrioritaria("cupo:1:2:3"), false);
+
+  const [ctxA, ctxB] = await Promise.all([
+    conContextoCorreo(async () => {
+      marcarPrecalentamientoCorreo();
+      await new Promise((r) => setTimeout(r, 15));
+      return contextoCorreoActual();
+    }),
+    conContextoCorreo(async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      return contextoCorreoActual();
+    }),
+  ]);
+  assert.equal(ctxA?.precalentarSmtp, true);
+  assert.equal(ctxB?.precalentarSmtp, false);
+});

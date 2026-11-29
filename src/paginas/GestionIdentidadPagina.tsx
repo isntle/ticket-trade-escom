@@ -1,3 +1,4 @@
+import { useNotificaciones } from "../contextos/NotificacionesContexto";
 import { filtrarPorTituloYEstado, ordenarEventosOrganizador, nombreEstadoOrganizador } from "../dominio/filtrosOrganizador";
 import { fechaLegible } from "../dominio/presentacionActividad";
 import { modalidadActividad } from "../dominio/actividades";
@@ -98,6 +99,7 @@ export function GestionIdentidadPagina({
   const errorEnvio = useRef<HTMLParagraphElement>(null);
   const [errorExpediente, setErrorExpediente] = useState("");
   const [mensaje, setMensaje] = useState("");
+  const { mostrarNotificacion } = useNotificaciones();
   const [seleccion, setSeleccion] = useState<{
     id: string;
     version: number;
@@ -193,7 +195,7 @@ export function GestionIdentidadPagina({
     if (!cuenta || (!admin && !subdireccion && vista === "revision")) setDocumento(null);
   }, [cuenta?.id, rolActivo, vista]);
   const resultado = (r: { exito: boolean; mensaje: string }) => {
-    setMensaje(r.mensaje);
+    mostrarNotificacion(r.exito ? "Cambios guardados" : "No se pudo completar la operación", r.mensaje, r.exito ? "exito" : "error");
     if (r.exito) {
 
       setDecision(null);
@@ -205,7 +207,7 @@ export function GestionIdentidadPagina({
     titular: Usuario,
   ) => {
     if (!cuenta || (cuenta.id !== titular.id && !admin && !subdireccion))
-      return setMensaje("No tienes permiso para consultar este documento.");
+      return mostrarNotificacion("Documento privado", "No tienes permiso para consultar este documento.", "error");
     setDocumento({ archivo, titular });
   };
   const elegir = (u: Usuario) => {
@@ -299,7 +301,8 @@ export function GestionIdentidadPagina({
         return;
       }
 
-      setMensaje("Expediente enviado. Subdirección recibió tus documentos para revisión.");
+      setMensaje("");
+      mostrarNotificacion("Expediente enviado", "Subdirección recibió tus documentos para revisión. Puedes consultar el resultado en Mi expediente.", "exito");
     } catch (error) {
       setErrorExpediente(error instanceof Error ? error.message : "No se pudo confirmar el envío.");
     } finally {
@@ -413,7 +416,7 @@ export function GestionIdentidadPagina({
       {mensaje && (
         <p
           role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm"
+          className="rounded-xl border border-neutral-200 bg-white p-4 text-sm text-neutral-600"
         >
           {textoParaUsuario(mensaje)}
         </p>

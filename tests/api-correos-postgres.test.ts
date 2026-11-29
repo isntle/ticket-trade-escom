@@ -289,5 +289,258 @@ test(
       ).rows[0].estado,
       "pendiente",
     );
+
+    // Regresión 1: contexto de petición registra clave prioritaria y no cuenta duplicados.
+    const {
+      conContextoCorreo,
+      contextoCorreoActual,
+      precalentarTransporteCorreo,
+      cerrarTransporteCorreo,
+    } = await import("../backend/modulos/correos/servicio");
+    t.after(() => {
+      cerrarTransporteCorreo();
+      delete process.env.TT_CORREO_POOL_LOCAL;
+      delete process.env.TT_CORREO_LIMITE_DIARIO;
+    });
+    const ctxReserva = await conContextoCorreo(async () => {
+      await conTransaccion(async (c) => {
+        await encolarCorreo(c, id, "reserva:ctx-1", {
+          tipo: "boleto",
+          idPase: pase,
+          pdfAdjunto: false,
+        });
+        await encolarCorreo(c, id, "reserva:ctx-1", {
+          tipo: "boleto",
+          idPase: pase,
+          pdfAdjunto: false,
+        });
+      });
+      return contextoCorreoActual();
+    });
+    assert.equal(ctxReserva?.encolados, 1);
+    assert.equal(ctxReserva?.clavePrioritaria, "reserva:ctx-1");
+    await pool.query("DELETE FROM infra.correo_salida WHERE clave='reserva:ctx-1'");
+
+    // Regresión 2: reenvío de boleto recibe prioridad sobre avisos previos y conserva el 20 % final de cuota.
+    process.env.TT_CORREO_LIMITE_DIARIO = "20";
+    await pool.query("DELETE FROM infra.correo_salida");
+    await pool.query(
+      `INSERT INTO infra.correo_salida(id,clave,id_cuenta,contenido,estado,intentos,creada_en,actualizada_en)
+       VALUES($1,'aviso-previo-consumo',$2,'{}','aceptado',16,now()-interval '10 minutes',now())`,
+      [crypto.randomUUID(), id],
+    );
+    await conTransaccion(async (c) => {
+      await encolarAviso(
+        c,
+        id,
+        "aviso-bloqueado-por-reserva-cuota",
+        "Aviso normal",
+        "Detalle",
+        "/perfil",
+      );
+      await encolarCorreo(c, id, "reenvio:" + pase + ":prioridad", {
+        tipo: "boleto",
+        idPase: pase,
+        pdfAdjunto: false,
+      });
+    });
+    const enviadosReservaCuota: string[] = [];
+    const resCuota = await procesarCorreos(10, {
+      sendMail: async (d: any) => {
+        enviadosReservaCuota.push(d.subject);
+        return { accepted: [d.to], messageId: d.messageId };
+      },
+    } as any);
+    assert.equal(resCuota.procesados, 1);
+    assert.equal(enviadosReservaCuota.length, 1);
+    assert.match(enviadosReservaCuota[0], /Tu boleto/);
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT estado FROM infra.correo_salida WHERE clave='aviso-bloqueado-por-reserva-cuota'",
+        )
+      ).rows[0].estado,
+      "pendiente",
+    );
+    await pool.query("DELETE FROM infra.correo_salida");
+    process.env.TT_CORREO_LIMITE_DIARIO = "80";
+
+    // Regresión 3: reutilización de conexión SMTP precalentada y recuperación ante desconexión idle antes de DATA.
+    let conexionesPool = 0;
+    let mensajesPool = 0;
+    const socketsActivos = new Set<import("node:net").Socket>();
+    const servidorPool = net.createServer((socket) => {
+      conexionesPool++;
+      socketsActivos.add(socket);
+      socket.on("close", () => socketsActivos.delete(socket));
+      socket.write("220 localhost ESMTP\r\n");
+      let resto = "",
+        data = false;
+      socket.on("data", (trozo) => {
+        resto += trozo.toString();
+        let pos: number;
+        while ((pos = resto.indexOf("\r\n")) >= 0) {
+          const l = resto.slice(0, pos);
+          resto = resto.slice(pos + 2);
+          if (data) {
+            if (l === ".") {
+              data = false;
+              mensajesPool++;
+              socket.write("250 2.0.0 OK\r\n");
+            }
+          } else if (l.startsWith("EHLO")) socket.write("250 localhost\r\n");
+          else if (l === "DATA") {
+            data = true;
+            socket.write("354 datos\r\n");
+          } else if (l === "QUIT") {
+            socket.end("221 adios\r\n");
+          } else socket.write("250 OK\r\n");
+        }
+      });
+    });
+    await new Promise<void>((resolve) =>
+      servidorPool.listen(0, "127.0.0.1", resolve),
+    );
+    t.after(async () => {
+      cerrarTransporteCorreo();
+      for (const s of socketsActivos) s.destroy();
+      await new Promise<void>((resolve) => servidorPool.close(() => resolve()));
+    });
+    process.env.SMTP_HOST = "127.0.0.1";
+    process.env.SMTP_PORT = String((servidorPool.address() as any).port);
+    process.env.SMTP_SECURE = "0";
+    process.env.TT_CORREO_POOL_LOCAL = "1";
+    assert.equal(await precalentarTransporteCorreo(), true);
+    assert.equal(conexionesPool, 1);
+
+    await conTransaccion((c) =>
+      encolarCorreo(c, id, "reserva:pool-1", {
+        tipo: "boleto",
+        idPase: pase,
+        pdfAdjunto: false,
+      }),
+    );
+    await procesarCorreos(5, undefined, "reserva:pool-1");
+    await conTransaccion((c) =>
+      encolarCorreo(c, id, "reserva:pool-2", {
+        tipo: "boleto",
+        idPase: pase,
+        pdfAdjunto: false,
+      }),
+    );
+    await procesarCorreos(5, undefined, "reserva:pool-2");
+    assert.equal(conexionesPool, 1);
+    assert.equal(mensajesPool, 2);
+
+    // El servidor cierra el socket ocioso antes del tercer correo: debe reconectar sin duplicados.
+    for (const s of socketsActivos) s.destroy();
+    await new Promise((r) => setTimeout(r, 30));
+    await conTransaccion((c) =>
+      encolarCorreo(c, id, "reserva:pool-3", {
+        tipo: "boleto",
+        idPase: pase,
+        pdfAdjunto: false,
+      }),
+    );
+    await procesarCorreos(5, undefined, "reserva:pool-3");
+    assert.equal(conexionesPool, 2);
+    assert.equal(mensajesPool, 3);
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT estado FROM infra.correo_salida WHERE clave='reserva:pool-3'",
+        )
+      ).rows[0].estado,
+      "aceptado",
+    );
+    cerrarTransporteCorreo();
+    delete process.env.TT_CORREO_POOL_LOCAL;
+
+    // Regresión 4: fallo en PostgreSQL después de que SMTP ya aceptó.
+    // 4a) Fallo transitorio: reintenta guardar 'aceptado' y conserva referencia_proveedor.
+    await conTransaccion((c) =>
+      encolarCorreo(c, id, "reserva:post-aceptado-transitorio", {
+        tipo: "boleto",
+        idPase: pase,
+        pdfAdjunto: false,
+      }),
+    );
+    const pgMod = await import("pg");
+    const origPoolQuery = pgMod.default.Pool.prototype.query as any;
+    let fallosPendientes = 1;
+    (pgMod.default.Pool.prototype as any).query = function (...args: any[]) {
+      if (
+        fallosPendientes > 0 &&
+        typeof args[0] === "string" &&
+        args[0].includes("SET estado=$2,codigo_resultado=$3,referencia_proveedor=$4")
+      ) {
+        fallosPendientes--;
+        return Promise.reject(new Error("Fallo transitorio de BD"));
+      }
+      return origPoolQuery.apply(this, args);
+    };
+    try {
+      await procesarCorreos(5, {
+        sendMail: async (d: any) => ({
+          accepted: [d.to],
+          messageId: d.messageId,
+        }),
+      } as any);
+    } finally {
+      (pgMod.default.Pool.prototype as any).query = origPoolQuery;
+    }
+    const filaTransitoria = (
+      await pool.query(
+        "SELECT estado, referencia_proveedor FROM infra.correo_salida WHERE clave='reserva:post-aceptado-transitorio'",
+      )
+    ).rows[0];
+    assert.equal(filaTransitoria.estado, "aceptado");
+    assert.match(String(filaTransitoria.referencia_proveedor), /^<tt\./);
+
+    // 4b) Fallo persistente al guardar tras aceptación: nunca revierte a pendiente ni reenvía duplicado.
+    await conTransaccion((c) =>
+      encolarCorreo(c, id, "reserva:post-aceptado-persistente", {
+        tipo: "boleto",
+        idPase: pase,
+        pdfAdjunto: false,
+      }),
+    );
+    let enviosPostAceptado = 0;
+    (pgMod.default.Pool.prototype as any).query = function (...args: any[]) {
+      if (
+        typeof args[0] === "string" &&
+        args[0].includes("SET estado=$2,codigo_resultado=$3,referencia_proveedor=$4")
+      ) {
+        return Promise.reject(new Error("BD caída tras aceptación"));
+      }
+      return origPoolQuery.apply(this, args);
+    };
+    try {
+      await procesarCorreos(5, {
+        sendMail: async (d: any) => {
+          enviosPostAceptado++;
+          return { accepted: [d.to], messageId: d.messageId };
+        },
+      } as any);
+    } finally {
+      (pgMod.default.Pool.prototype as any).query = origPoolQuery;
+    }
+    assert.equal(enviosPostAceptado, 1);
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT estado FROM infra.correo_salida WHERE clave='reserva:post-aceptado-persistente'",
+        )
+      ).rows[0].estado,
+      "enviando",
+    );
+    // Una segunda corrida jamás debe reenviar el correo que Gmail ya aceptó.
+    await procesarCorreos(5, {
+      sendMail: async (d: any) => {
+        enviosPostAceptado++;
+        return { accepted: [d.to], messageId: d.messageId };
+      },
+    } as any);
+    assert.equal(enviosPostAceptado, 1);
   },
 );

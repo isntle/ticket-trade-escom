@@ -1,8 +1,8 @@
+import { useNotificaciones } from "../contextos/NotificacionesContexto";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { apiActiva } from '../servicios/modoDatos';
 import { afiliacionLegible } from "../utilidades/afiliacion";
 import { cuentaInstitucional } from "../dominio/facultadOrganizar.js";
-import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 import { volverASeccion } from '../dominio/navegacion';
 import React, { useState } from "react";
 import { UserRound, Mail, ShieldCheck, KeyRound, Bell, CheckCircle2, Clock3, ChevronDown, LogOut, CalendarDays, Ticket, Building2, ScanLine, GraduationCap } from "lucide-react";
@@ -35,7 +35,10 @@ export function PerfilUsuarioPagina({
   const [actual, setActual] = useState("");
   const [nueva, setNueva] = useState("");
   const [repetida, setRepetida] = useState("");
-  const [mensaje, setMensaje] = useState("");
+  const { mostrarNotificacion } = useNotificaciones();
+  const setMensaje = (mensaje: string) => {
+    if (mensaje) mostrarNotificacion("No se pudo completar la operación", mensaje, "error");
+  };
   const [enviandoPassword, setEnviandoPassword] = useState(false);
   if (!u)
     return (
@@ -61,14 +64,7 @@ export function PerfilUsuarioPagina({
           <LogOut className="h-4 w-4" aria-hidden="true" />Cerrar sesión
         </button>
       </header>
-      {mensaje && (
-        <p
-          role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm"
-        >
-          {textoParaUsuario(mensaje)}
-        </p>
-      )}
+
       <article className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-neutral-200/70">
         <div className="flex flex-wrap items-center gap-5 bg-[#651127] px-6 py-7 text-white sm:px-8">
           <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl font-bold" aria-hidden="true">{u.nombre.replace(/^(M\. en C\.|Dra?\.|Ing\.|Lic\.)\s*/i, '').split(' ').filter(Boolean).slice(0, 2).map(parte => parte[0]).join('')}</div>
@@ -139,7 +135,7 @@ export function PerfilUsuarioPagina({
                 },
                 version,
               ));
-              setMensaje(r.mensaje);
+              mostrarNotificacion(r.exito ? "Cambios guardados" : "No se pudo guardar", r.mensaje, r.exito ? "exito" : "error");
               if (r.exito) {
                 setEdicion(false);
                 setRevisar(false);
@@ -244,7 +240,7 @@ export function PerfilUsuarioPagina({
               return;
             }
             const r = (await auth.solicitarCambioCorreo(u.id, correo));
-            setMensaje(r.mensaje);
+            mostrarNotificacion(r.exito ? "Cambios guardados" : "No se pudo guardar", r.mensaje, r.exito ? "exito" : "error");
             setCodigo(r.codigoPrueba || "");
             if (r.exito) {
               setConfirmarCorreo(false);
@@ -319,7 +315,7 @@ export function PerfilUsuarioPagina({
                 navigate(
                   "/login?aviso=" + encodeURIComponent(r.mensaje),
                 );
-              } else setMensaje(r.mensaje);
+              } else mostrarNotificacion(r.exito ? "Cambios guardados" : "No se pudo guardar", r.mensaje, r.exito ? "exito" : "error");
             } finally {
               setEnviandoPassword(false);
             }

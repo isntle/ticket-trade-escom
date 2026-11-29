@@ -1,15 +1,196 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { configuracionResend, enviarPorResend } from "./resend.js";
-import { configuracionSmtp } from "./configuracion.js";
-import { conTransaccion, modoBaseDatos } from "../../bd/pool.js";
-import { cifrar, descifrar, origenCorreo, escapar } from "./seguridad.js";
+import { configuracionSmtp, esHostLocalSmtp } from "./configuracion.js";
+import { modoBaseDatos, pool } from "../../bd/pool.js";
+import { cifrar, descifrar, origenCorreo } from "./seguridad.js";
 import { leerBoleto, generarPdfBoleto, generarQrBoleto } from "./boleto.js";
 import { plantillaToken, plantillaBoleto, plantillaAviso } from "./plantillas.js";
+
+const SMTP_IDLE_TIMEOUT_MS = 25_000;
+const SMTP_MAX_MESSAGES = 50;
+const COMANDOS_PRE_DATA = new Set(["CONN", "EHLO", "HELO", "STARTTLS", "RSET", "MAIL FROM"]);
+const CODIGOS_CONEXION = new Set(["ECONNECTION", "ESOCKET", "ETIMEDOUT", "ECONNRESET", "EPIPE"]);
+
+export interface ContextoCorreo {
+  encolados: number;
+  clavePrioritaria?: string;
+  precalentarSmtp: boolean;
+}
+
+const contextoCorreo = new AsyncLocalStorage<ContextoCorreo>();
+
+export function conContextoCorreo<T>(operacion: () => T): T {
+  return contextoCorreo.run({ encolados: 0, precalentarSmtp: false }, operacion);
+}
+
+export function contextoCorreoActual(): ContextoCorreo | undefined {
+  return contextoCorreo.getStore();
+}
+
+export function marcarPrecalentamientoCorreo() {
+  const ctx = contextoCorreo.getStore();
+  if (ctx) ctx.precalentarSmtp = true;
+}
+
+export function esClavePrioritaria(clave: string) {
+  return (
+    clave.startsWith("reserva:") ||
+    clave.startsWith("token:") ||
+    clave.startsWith("reenvio:")
+  );
+}
+
+function etiquetaClave(clave: string) {
+  if (clave.startsWith("reserva:")) return clave;
+  if (clave.startsWith("reenvio:")) return clave.split(":").slice(0, 2).join(":");
+  if (clave.startsWith("token:")) return "token";
+  return clave.split(":")[0] || "correo";
+}
+
+function debeReutilizarPoolSmtp(host: string) {
+  return !esHostLocalSmtp(host) || process.env.TT_CORREO_POOL_LOCAL === "1";
+}
+
+function huellaConfigSmtp(opciones: ReturnType<typeof configuracionSmtp>) {
+  return crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify({
+        host: opciones.host,
+        port: opciones.port,
+        secure: opciones.secure,
+        requireTLS: opciones.requireTLS,
+        user: opciones.auth?.user || "",
+        pass: opciones.auth?.pass || "",
+        from: process.env.SMTP_FROM || "",
+      }),
+    )
+    .digest("hex");
+}
+
+type PoolInternoSmtp = {
+  _closed?: boolean;
+  _connections?: Array<{ _connected?: boolean; _closed?: boolean }>;
+  _createConnection?: () => {
+    available: boolean;
+    _closed?: boolean;
+    connect: (cb: (err: unknown) => void) => void;
+    close: () => void;
+    _startIdleTimer?: () => void;
+    emit: (evento: string) => void;
+  };
+};
+
+let transportePoolCache: {
+  huella: string;
+  transporte: Transporter;
+} | null = null;
+let precalentamientoEnCurso: Promise<boolean> | null = null;
+
+function poolInternoDe(transporte: Transporter): PoolInternoSmtp | undefined {
+  return (transporte as unknown as { transporter?: PoolInternoSmtp }).transporter;
+}
+
+function tieneConexionLista(transporte: Transporter) {
+  const interno = poolInternoDe(transporte);
+  return Boolean(interno?._connections?.some((c) => c._connected && !c._closed));
+}
+
+function crearTransportePool(opciones: ReturnType<typeof configuracionSmtp>) {
+  return nodemailer.createTransport({
+    ...opciones,
+    pool: true,
+    maxConnections: 1,
+    maxMessages: SMTP_MAX_MESSAGES,
+    idleTimeout: SMTP_IDLE_TIMEOUT_MS,
+    maxRequeues: 2,
+  });
+}
+
+function obtenerTransporteSmtpPool() {
+  const opciones = configuracionSmtp();
+  const reutilizable = debeReutilizarPoolSmtp(opciones.host);
+  if (!reutilizable) {
+    return { transporte: crearTransportePool(opciones), reutilizable: false };
+  }
+  const huella = huellaConfigSmtp(opciones);
+  if (
+    transportePoolCache &&
+    transportePoolCache.huella === huella &&
+    !poolInternoDe(transportePoolCache.transporte)?._closed
+  ) {
+    return { transporte: transportePoolCache.transporte, reutilizable: true };
+  }
+  cerrarTransporteCorreo();
+  const transporte = crearTransportePool(opciones);
+  transportePoolCache = { huella, transporte };
+  return { transporte, reutilizable: true };
+}
+
+export function cerrarTransporteCorreo() {
+  if (transportePoolCache) {
+    transportePoolCache.transporte.close();
+    transportePoolCache = null;
+  }
+  precalentamientoEnCurso = null;
+}
+
+export async function precalentarTransporteCorreo(): Promise<boolean> {
+  if (!correoHabilitado() || configuracionResend()) return false;
+  let obtenido: ReturnType<typeof obtenerTransporteSmtpPool>;
+  try {
+    obtenido = obtenerTransporteSmtpPool();
+  } catch {
+    return false;
+  }
+  if (!obtenido.reutilizable) return false;
+  const interno = poolInternoDe(obtenido.transporte);
+  if (!interno || interno._closed) return false;
+  if (interno._connections?.some((c) => !c._closed)) return true;
+  if (precalentamientoEnCurso) return precalentamientoEnCurso;
+  if (typeof interno._createConnection !== "function") return false;
+
+  const promesa = new Promise<boolean>((resolve) => {
+    try {
+      const recurso = interno._createConnection!();
+      recurso.available = false;
+      recurso.connect((err: unknown) => {
+        if (err || recurso._closed || interno._closed) {
+          recurso.close();
+          resolve(false);
+          return;
+        }
+        recurso.available = true;
+        recurso._startIdleTimer?.();
+        recurso.emit("available");
+        resolve(true);
+      });
+    } catch {
+      resolve(false);
+    }
+  }).finally(() => {
+    if (precalentamientoEnCurso === promesa) precalentamientoEnCurso = null;
+  });
+  precalentamientoEnCurso = promesa;
+  return promesa;
+}
+
+function esDesconexionPreData(e: any) {
+  return (
+    !e?.responseCode &&
+    typeof e?.command === "string" &&
+    COMANDOS_PRE_DATA.has(e.command) &&
+    CODIGOS_CONEXION.has(String(e?.code || ""))
+  );
+}
+
 export function correoHabilitado() {
   return process.env.TT_CORREO_ACTIVO === "1" && modoBaseDatos() !== "demo";
 }
+
 export async function encolarCorreo(
   c: PoolClient,
   cuenta: string,
@@ -18,8 +199,11 @@ export async function encolarCorreo(
 ) {
   if (!correoHabilitado()) return false;
   origenCorreo();
-  await c.query(
-    `INSERT INTO infra.correo_salida(id,clave,id_cuenta,contenido,id_pase) VALUES($1,$2,$3,$4,$5) ON CONFLICT(clave) DO NOTHING`,
+  const r = await c.query(
+    `INSERT INTO infra.correo_salida(id,clave,id_cuenta,contenido,id_pase,creada_en,actualizada_en)
+     VALUES($1,$2,$3,$4,$5,clock_timestamp(),clock_timestamp())
+     ON CONFLICT(clave) DO NOTHING
+     RETURNING 1`,
     [
       crypto.randomUUID(),
       clave,
@@ -28,73 +212,138 @@ export async function encolarCorreo(
       contenido.idPase || null,
     ],
   );
+  const ctx = contextoCorreo.getStore();
+  if (ctx && r.rowCount) {
+    ctx.encolados++;
+    if (esClavePrioritaria(clave)) ctx.clavePrioritaria = clave;
+  }
   return true;
 }
+
 export function transporteCorreo() {
   return nodemailer.createTransport(configuracionSmtp());
 }
+
 export async function procesarCorreos(
   limite = 10,
   transporte?: Pick<ReturnType<typeof transporteCorreo>, "sendMail">,
   clavePrioritaria?: string,
 ) {
   if (!correoHabilitado()) return { procesados: 0 };
-  if (transporte) return enviarLote(limite, transporte, clavePrioritaria);
+  if (transporte) return enviarLote(limite, transporte, clavePrioritaria, undefined, false);
   const resend = configuracionResend();
-  if (resend) return enviarLote(limite, undefined, clavePrioritaria, resend);
-  const lote = nodemailer.createTransport({
-    ...configuracionSmtp(),
-    pool: true,
-    maxConnections: 1,
-  });
+  if (resend) return enviarLote(limite, undefined, clavePrioritaria, resend, false);
+  const { transporte: lote, reutilizable } = obtenerTransporteSmtpPool();
   try {
-    return await enviarLote(limite, lote, clavePrioritaria);
+    return await enviarLote(limite, lote, clavePrioritaria, undefined, reutilizable);
   } finally {
-    lote.close();
+    if (!reutilizable) lote.close();
+  }
+}
+
+async function reclamarTrabajo(clavePrioritaria?: string) {
+  const limiteDiario = Number(process.env.TT_CORREO_LIMITE_DIARIO || 80);
+  if (!Number.isInteger(limiteDiario) || limiteDiario < 1)
+    throw Error("TT_CORREO_LIMITE_DIARIO inválido.");
+  // Reserva el 20 % final de la cuota diaria para reservas, tokens y reenvíos.
+  const limiteAvisos =
+    limiteDiario >= 20 ? Math.floor(limiteDiario * 0.8) : limiteDiario;
+  const cliente = await pool.connect();
+  try {
+    await cliente.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    await cliente.query("SELECT pg_advisory_xact_lock(14920261113::bigint)");
+    const { rows } = await cliente.query(
+      `WITH cuota AS (
+         SELECT coalesce(sum(intentos),0)::int AS usados
+         FROM infra.correo_salida
+         WHERE actualizada_en >= date_trunc('day', now() AT TIME ZONE 'America/Mexico_City') AT TIME ZONE 'America/Mexico_City'
+       ),
+       candidato AS (
+         SELECT s.id
+         FROM infra.correo_salida s, cuota
+         WHERE s.estado = 'pendiente'
+           AND s.siguiente_en <= clock_timestamp()
+           AND cuota.usados < $2
+           AND (
+             cuota.usados < $3
+             OR s.clave = $1
+             OR s.clave LIKE 'token:%'
+             OR s.clave LIKE 'reserva:%'
+             OR s.clave LIKE 'reenvio:%'
+           )
+         ORDER BY CASE
+           WHEN s.clave = $1 THEN 0
+           WHEN s.clave LIKE 'token:%' OR s.clave LIKE 'reserva:%' OR s.clave LIKE 'reenvio:%' THEN 1
+           ELSE 2
+         END, s.creada_en, s.id
+         FOR UPDATE OF s SKIP LOCKED
+         LIMIT 1
+       ),
+       actualizado AS (
+         UPDATE infra.correo_salida s
+         SET estado = 'enviando',
+             intentos = s.intentos + 1,
+             actualizada_en = clock_timestamp()
+         FROM candidato
+         WHERE s.id = candidato.id
+         RETURNING s.*
+       )
+       SELECT a.*,
+         EXISTS(
+           SELECT 1
+           FROM infra.correo_salida o, cuota
+           WHERE o.estado = 'pendiente'
+             AND o.siguiente_en <= clock_timestamp()
+             AND o.id <> a.id
+             AND (cuota.usados + 1) < $2
+             AND (
+               (cuota.usados + 1) < $3
+               OR o.clave LIKE 'token:%'
+               OR o.clave LIKE 'reserva:%'
+               OR o.clave LIKE 'reenvio:%'
+             )
+         ) AS hay_mas
+       FROM actualizado a`,
+      [clavePrioritaria ?? null, limiteDiario, limiteAvisos],
+    );
+    await cliente.query("COMMIT");
+    return rows[0] || null;
+  } catch (error) {
+    await cliente.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    cliente.release();
   }
 }
 
 async function enviarLote(
   limite: number,
-  smtp: Pick<ReturnType<typeof transporteCorreo>, "sendMail"> | undefined,
+  smtpInicial: Pick<ReturnType<typeof transporteCorreo>, "sendMail"> | undefined,
   clavePrioritaria?: string,
   resend?: NonNullable<ReturnType<typeof configuracionResend>>,
+  reutilizable = false,
 ) {
-  const limiteTiempo=Date.now()+40000;
+  const limiteTiempo = Date.now() + 40000;
   let procesados = 0;
-  for (let i = 0; i < limite && Date.now()<limiteTiempo; i++) {
-    const job = await conTransaccion(async (c) => {
-      await c.query("SELECT pg_advisory_xact_lock(14920261113::bigint)");
-      const limiteDiario = Number(process.env.TT_CORREO_LIMITE_DIARIO || 80);
-      if (!Number.isInteger(limiteDiario) || limiteDiario < 1)
-        throw Error("TT_CORREO_LIMITE_DIARIO inválido.");
-      const usados = (
-        await c.query(
-          `SELECT coalesce(sum(intentos),0)::int n FROM infra.correo_salida WHERE actualizada_en >= date_trunc('day',now() AT TIME ZONE 'America/Mexico_City') AT TIME ZONE 'America/Mexico_City'`,
-        )
-      ).rows[0].n;
-      if (usados >= limiteDiario) return null;
-      const j = (
-        await c.query(
-          `SELECT * FROM infra.correo_salida
-           WHERE estado='pendiente' AND siguiente_en<=now()
-           ORDER BY CASE WHEN clave=$1 THEN 0
-                         WHEN clave LIKE 'token:%' OR clave LIKE 'reserva:%' THEN 1
-                         ELSE 2 END, creada_en, id
-           FOR UPDATE SKIP LOCKED LIMIT 1`,
-          [clavePrioritaria ?? null],
-        )
-      ).rows[0];
-      if (j)
-        await c.query(
-          `UPDATE infra.correo_salida SET estado='enviando',intentos=intentos+1,actualizada_en=now() WHERE id=$1`,
-          [j.id],
-        );
-      return j;
-    });
+  let smtp = smtpInicial;
+  for (let i = 0; i < limite && Date.now() < limiteTiempo; i++) {
+    const inicioReclamo = Date.now();
+    const job = await reclamarTrabajo(i === 0 ? clavePrioritaria : undefined);
     if (!job) break;
+    const reclamoMs = Date.now() - inicioReclamo;
     const inicioPreparacion = Date.now();
+    const hayMas = Boolean(job.hay_mas);
     let enviado = false;
+    let qrMs = 0;
+
+    // Si la conexión SMTP reutilizable está fría, inicia el saludo/TLS en paralelo
+    // mientras consultamos PostgreSQL y generamos el QR.
+    const reutilizoConexionAntes =
+      reutilizable && smtp ? tieneConexionLista(smtp as unknown as Transporter) : false;
+    if (reutilizable && !resend && !reutilizoConexionAntes) {
+      void precalentarTransporteCorreo();
+    }
+
     try {
       const d = descifrar(job.contenido);
       let to: string,
@@ -103,24 +352,27 @@ async function enviarLote(
         html: string,
         attachments: { filename: string; content: Buffer | Uint8Array; contentType: string; cid?: string }[] = [];
       if (d.tipo === "token") {
-        const valido = await conTransaccion(
-          async (c) =>
-            (
-              await c.query(
-                `SELECT 1 FROM ticket_trade."TokenCuenta" WHERE token_hash=$1 AND utilizado_en IS NULL AND vence_en>now()`,
-                [crypto.createHash("sha256").update(d.token).digest("hex")],
-              )
-            ).rowCount,
-        );
-        if (!valido) {
+        if (typeof d.token !== "string" || !d.token) {
           await finalizar(job.id, "omitido", "TOKEN_NO_VIGENTE");
+          if (!hayMas) break;
+          continue;
+        }
+        const filaToken = (
+          await pool.query(
+            `SELECT concat_ws(' ', c.nombres, c.primer_apellido) AS nombre
+             FROM ticket_trade."TokenCuenta" t
+             JOIN ticket_trade."Cuenta" c ON c.id_cuenta = $2
+             WHERE t.token_hash = $1 AND t.utilizado_en IS NULL AND t.vence_en > now()
+             LIMIT 1`,
+            [crypto.createHash("sha256").update(d.token).digest("hex"), job.id_cuenta],
+          )
+        ).rows[0];
+        if (!filaToken) {
+          await finalizar(job.id, "omitido", "TOKEN_NO_VIGENTE");
+          if (!hayMas) break;
           continue;
         }
         to = d.correo;
-        subject =
-          d.proposito === "Recuperación de contraseña"
-            ? "Recupera tu contraseña de Ticket Trade"
-            : "Confirma tu correo de Ticket Trade";
         const u = new URL(
           d.proposito === "Recuperación de contraseña"
             ? "/recuperar-password"
@@ -130,27 +382,18 @@ async function enviarLote(
         u.searchParams.set("token", d.token);
         u.searchParams.set("correo", to);
         if (modoBaseDatos() === "demo") u.searchParams.set("demo", "1");
-        const nombre =
-          (await conTransaccion(
-            async (c) =>
-              (
-                await c.query(
-                  `SELECT concat_ws(' ',nombres,primer_apellido) nombre FROM ticket_trade."Cuenta" WHERE id_cuenta=$1`,
-                  [job.id_cuenta],
-                )
-              ).rows[0]?.nombre,
-          )) || "tu cuenta";
+        const nombre = filaToken.nombre || "tu cuenta";
         ({ subject, text, html } = plantillaToken(
           nombre,
           d.proposito === "Recuperación de contraseña",
           u.href,
         ));
       } else if (d.tipo === "boleto") {
-        const b = await conTransaccion((c) =>
-          leerBoleto(c, d.idPase, job.id_cuenta),
-        );
+        const b = await leerBoleto(pool, d.idPase, job.id_cuenta);
+        const inicioQr = Date.now();
         const archivo = d.pdfAdjunto === false ? null : await generarPdfBoleto(b);
         const png = archivo?.png ?? await generarQrBoleto(b.qr);
+        qrMs = Date.now() - inicioQr;
         to = b.correo;
         ({ subject, text, html } = plantillaBoleto(
           b,
@@ -171,17 +414,16 @@ async function enviarLote(
           },
         ];
       } else if (d.tipo === "aviso") {
-        const u = await conTransaccion(
-          async (c) =>
-            (
-              await c.query(
-                `SELECT correo,correo_confirmado_en,concat_ws(' ',nombres,primer_apellido) nombre FROM ticket_trade."Cuenta" WHERE id_cuenta=$1`,
-                [job.id_cuenta],
-              )
-            ).rows[0],
-        );
+        const u = (
+          await pool.query(
+            `SELECT correo,correo_confirmado_en,concat_ws(' ',nombres,primer_apellido) nombre
+             FROM ticket_trade."Cuenta" WHERE id_cuenta=$1`,
+            [job.id_cuenta],
+          )
+        ).rows[0];
         if (!u?.correo_confirmado_en) {
           await finalizar(job.id, "omitido", "CORREO_NO_CONFIRMADO");
+          if (!hayMas) break;
           continue;
         }
         if (
@@ -199,35 +441,86 @@ async function enviarLote(
           new URL(d.ruta, origenCorreo()).href,
         ));
       } else throw Error("Tipo inválido");
+
       const inicioEnvio = Date.now();
       const mensaje = { to, subject, text, html, attachments };
       let referenciaProveedor: string | undefined;
       if (resend) {
         referenciaProveedor = await enviarPorResend(resend, job.id, mensaje);
       } else {
-        const r = await smtp!.sendMail({
+        const opcionesCorreo = {
           from: process.env.SMTP_FROM,
           ...mensaje,
-          attachments: attachments.map(adjunto => ({ ...adjunto, content: Buffer.from(adjunto.content) })),
-          messageId: `<tt.${job.id}@${(/@([^<>\s]+)>?$/.exec(process.env.SMTP_FROM || '')?.[1] || 'localhost').toLowerCase()}>`,
-          headers: { 'Auto-Submitted': 'auto-generated' },
+          attachments: attachments.map((adjunto) => ({
+            ...adjunto,
+            content: Buffer.from(adjunto.content),
+          })),
+          messageId: `<tt.${job.id}@${(/@([^<>\s]+)>?$/.exec(process.env.SMTP_FROM || "")?.[1] || "localhost").toLowerCase()}>`,
+          headers: { "Auto-Submitted": "auto-generated" },
           disableFileAccess: true,
           disableUrlAccess: true,
-        });
-        if (!r.accepted?.length)
-          throw Object.assign(Error("No aceptado"), { responseCode: 550 });
-        referenciaProveedor = r.messageId;
+        };
+        const enviarSmtp = async (t: Pick<ReturnType<typeof transporteCorreo>, "sendMail">) => {
+          const r = await t.sendMail(opcionesCorreo);
+          if (!r.accepted?.length)
+            throw Object.assign(Error("No aceptado"), { responseCode: 550 });
+          return r.messageId;
+        };
+        try {
+          referenciaProveedor = await enviarSmtp(smtp!);
+        } catch (errSmtp: any) {
+          // Si una conexión reutilizada o precalentada cayó antes de DATA,
+          // no se transmitió ningún byte del mensaje: reconectar una sola vez.
+          if (reutilizable && esDesconexionPreData(errSmtp)) {
+            cerrarTransporteCorreo();
+            const nuevoTransporte = obtenerTransporteSmtpPool().transporte;
+            smtp = nuevoTransporte;
+            referenciaProveedor = await enviarSmtp(nuevoTransporte);
+          } else {
+            throw errSmtp;
+          }
+        }
       }
       enviado = true;
       const envioMs = Date.now() - inicioEnvio;
-      await finalizar(job.id, "aceptado", undefined, referenciaProveedor);
+      const inicioGuardado = Date.now();
+      try {
+        await finalizarAceptado(job.id, referenciaProveedor);
+      } catch {
+        // Gmail ya aceptó el correo: nunca revertir a pendiente ni sobreescribir
+        // a incierto sin referencia; la fila queda en 'enviando' evitando duplicados.
+        console.error(
+          "Correo aceptado por el proveedor pero no se pudo guardar en PostgreSQL",
+          {
+            transporte: resend ? "resend" : "smtp",
+            tipo: d.tipo,
+            idTrabajo: job.id,
+            referencia: etiquetaClave(job.clave),
+            messageId: referenciaProveedor,
+          },
+        );
+        procesados++;
+        if (!hayMas) break;
+        continue;
+      }
+      const finGuardado = Date.now();
+      const creadaMs = new Date(job.creada_en).getTime();
       console.info("Correo aceptado por el proveedor", {
         transporte: resend ? "resend" : "smtp",
         tipo: d.tipo,
-        esperaMs: Math.max(0, inicioEnvio - new Date(job.creada_en).getTime()),
-        colaMs: Math.max(0, inicioPreparacion - new Date(job.creada_en).getTime()),
+        idTrabajo: job.id,
+        referencia: etiquetaClave(job.clave),
+        messageId: referenciaProveedor,
+        intentos: job.intentos,
+        reutilizoConexion: reutilizoConexionAntes,
+        esperaMs: Math.max(0, inicioEnvio - creadaMs),
+        colaMs: Math.max(0, inicioReclamo - creadaMs),
+        reclamoMs,
         preparacionMs: inicioEnvio - inicioPreparacion,
+        qrMs,
         envioMs,
+        guardadoMs: finGuardado - inicioGuardado,
+        totalMs: Math.max(0, finGuardado - creadaMs),
       });
     } catch (e: any) {
       // SMTP no garantiza idempotencia: timeout/caída tras DATA puede haber entregado.
@@ -236,39 +529,55 @@ async function enviarLote(
         Number(e.responseCode) >= 400 &&
         Number(e.responseCode) < 500;
       const definitivo = !enviado && Number(e.responseCode) >= 500;
-      await conTransaccion((c) =>
-        c.query(
-          `UPDATE infra.correo_salida SET estado=$2,codigo_resultado=$3,siguiente_en=now()+interval '5 minutes',actualizada_en=now() WHERE id=$1`,
-          [
-            job.id,
-            temporal && job.intentos < 4
-              ? "pendiente"
-              : definitivo || temporal
-                ? "fallido"
-                : "incierto",
-            temporal
-              ? (resend ? "API_TEMPORAL" : "SMTP_TEMPORAL")
-              : definitivo
-                ? (resend ? "API_RECHAZADO" : "SMTP_RECHAZADO")
-                : "REVISAR_ENTREGA",
-          ],
-        ),
+      await pool.query(
+        `UPDATE infra.correo_salida
+         SET estado=$2,codigo_resultado=$3,siguiente_en=clock_timestamp()+interval '5 minutes',actualizada_en=clock_timestamp()
+         WHERE id=$1`,
+        [
+          job.id,
+          temporal && job.intentos < 4
+            ? "pendiente"
+            : definitivo || temporal
+              ? "fallido"
+              : "incierto",
+          temporal
+            ? (resend ? "API_TEMPORAL" : "SMTP_TEMPORAL")
+            : definitivo
+              ? (resend ? "API_RECHAZADO" : "SMTP_RECHAZADO")
+              : "REVISAR_ENTREGA",
+        ],
       );
     }
     procesados++;
+    if (!hayMas) break;
   }
   return { procesados };
 }
+
+async function finalizarAceptado(id: string, referencia?: string) {
+  let ultimoError: unknown;
+  for (const esperaMs of [0, 150, 400]) {
+    if (esperaMs > 0) await new Promise((r) => setTimeout(r, esperaMs));
+    try {
+      await finalizar(id, "aceptado", undefined, referencia);
+      return;
+    } catch (error) {
+      ultimoError = error;
+    }
+  }
+  throw ultimoError;
+}
+
 async function finalizar(
   id: string,
   estado: string,
   codigo?: string,
   referencia?: string,
 ) {
-  await conTransaccion((c) =>
-    c.query(
-      `UPDATE infra.correo_salida SET estado=$2,codigo_resultado=$3,referencia_proveedor=$4,actualizada_en=now() WHERE id=$1`,
-      [id, estado, codigo || null, referencia || null],
-    ),
+  await pool.query(
+    `UPDATE infra.correo_salida
+     SET estado=$2,codigo_resultado=$3,referencia_proveedor=$4,actualizada_en=clock_timestamp()
+     WHERE id=$1`,
+    [id, estado, codigo || null, referencia || null],
   );
 }

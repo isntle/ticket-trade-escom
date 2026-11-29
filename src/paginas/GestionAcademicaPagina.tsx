@@ -1,7 +1,7 @@
+import { useNotificaciones } from "../contextos/NotificacionesContexto";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { transporteApi } from "../servicios/http";
 import { apiActiva } from "../servicios/modoDatos";
-import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 import React from "react";
 import { GraduationCap, CalendarDays } from "lucide-react";
 import { useAutenticacion } from "../contextos/AutenticacionContexto";
@@ -25,7 +25,10 @@ export function GestionAcademicaPagina({
   const [versionPeriodos, setVersionPeriodos] = React.useState(
     JSON.stringify(auth.periodosIdentidad),
   );
-  const [mensaje, setMensaje] = React.useState("");
+  const { mostrarNotificacion } = useNotificaciones();
+  const setMensaje = (mensaje: string) => {
+    if (mensaje) mostrarNotificacion("No se pudo completar la operación", mensaje, "error");
+  };
   const [propuesta, setPropuesta] = React.useState<{
     id: string;
     valor: boolean;
@@ -75,11 +78,7 @@ export function GestionAcademicaPagina({
           las verificaciones.
         </p>
       </header>
-      {mensaje && (
-        <p role="status" className="rounded-xl bg-amber-50 p-4 text-amber-950">
-          {textoParaUsuario(mensaje)}
-        </p>
-      )}
+
       <section className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6">
         <h2 className="flex items-center gap-2 text-xl font-bold">
           <GraduationCap />
@@ -140,7 +139,7 @@ export function GestionAcademicaPagina({
                   propuesta.version,
                   apiActiva && propuesta.valor ? { idOtorgante, ...(idAcademia === "nueva" ? { nombreAcademia } : { idAcademia }) } : undefined,
                 ));
-                setMensaje(r.mensaje);
+                mostrarNotificacion(r.exito ? "Cambios guardados" : "No se pudo guardar", r.mensaje, r.exito ? "exito" : "error");
                 if (r.exito) {
                   setPropuesta(null);
                   if (apiActiva) setCatalogo(await api<Catalogo>("/auth/jefaturas/catalogo"));
@@ -227,7 +226,7 @@ export function GestionAcademicaPagina({
               periodos,
               versionPeriodos,
             ));
-            setMensaje(r.mensaje);
+            mostrarNotificacion(r.exito ? "Cambios guardados" : "No se pudo guardar", r.mensaje, r.exito ? "exito" : "error");
             if (r.exito) setVersionPeriodos(JSON.stringify(periodos));
           }}
         >
@@ -322,7 +321,7 @@ export function GestionAcademicaPagina({
               onClick={() => {
                 setPeriodos(auth.periodosIdentidad);
                 setVersionPeriodos(JSON.stringify(auth.periodosIdentidad));
-                setMensaje("Periodos recargados.");
+                mostrarNotificacion("Periodos actualizados", "Se cargaron los periodos guardados.", "exito");
               }}
             >
               Recargar periodos

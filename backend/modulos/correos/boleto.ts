@@ -19,14 +19,33 @@ export type DatosBoleto = {
   }>;
 };
 export async function leerBoleto(
-  c: PoolClient,
+  c: Pick<PoolClient, "query">,
   id: string,
   cuenta: string,
 ): Promise<DatosBoleto> {
   const b = (
     await c.query(
       `SELECT b.id_boleto_evento::text id,b.codigo_qr qr,e.titulo,c.correo,c.correo_confirmado_en,
- concat_ws(' ',c.nombres,c.primer_apellido,c.segundo_apellido) titular FROM ticket_trade."BoletoEvento" b
+ concat_ws(' ',c.nombres,c.primer_apellido,c.segundo_apellido) titular,
+ coalesce((
+   SELECT json_agg(json_build_object(
+     'nombre', s.nombre,
+     'fecha', s.fecha,
+     'inicio', s.inicio,
+     'fin', s.fin,
+     'recinto', s.recinto,
+     'lugar', s.lugar,
+     'estado', s.estado
+   ))
+   FROM (
+     SELECT actividad nombre,to_char(fecha,'YYYY-MM-DD') fecha,to_char(hora_inicio,'HH24:MI') inicio,
+       to_char(hora_fin,'HH24:MI') fin,recinto,coalesce(lugar,'Acceso general') lugar,estado_boleto estado
+     FROM ticket_trade.v_pase_actividades
+     WHERE id_boleto_evento=b.id_boleto_evento
+     ORDER BY fecha,hora_inicio,id_reservacion
+   ) s
+ ), '[]'::json) actividades
+ FROM ticket_trade."BoletoEvento" b
  JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."Cuenta" c USING(id_cuenta)
  WHERE b.id_boleto_evento=$1 AND b.id_cuenta=$2`,
       [id, cuenta],
@@ -34,15 +53,7 @@ export async function leerBoleto(
   ).rows[0];
   if (!b || !b.correo_confirmado_en)
     throw Object.assign(Error("Boleto no disponible."), { estado: 404 });
-  const a = (
-    await c.query(
-      `SELECT actividad nombre,to_char(fecha,'YYYY-MM-DD') fecha,to_char(hora_inicio,'HH24:MI') inicio,
- to_char(hora_fin,'HH24:MI') fin,recinto,coalesce(lugar,'Acceso general') lugar,estado_boleto estado
- FROM ticket_trade.v_pase_actividades WHERE id_boleto_evento=$1 ORDER BY fecha,hora_inicio,id_reservacion`,
-      [id],
-    )
-  ).rows;
-  return { ...b, actividades: a };
+  return { ...b, actividades: Array.isArray(b.actividades) ? b.actividades : [] };
 }
 export function generarQrBoleto(qr: string) {
   return QRCode.toBuffer(qr, { width: 480, margin: 4, errorCorrectionLevel: "M" });

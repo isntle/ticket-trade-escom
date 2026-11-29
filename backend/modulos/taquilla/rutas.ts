@@ -5,7 +5,7 @@ import {liberarApartadosVencidos} from "../../bd/apartados.js";
 import { encolarAviso, registrarAvisoBandeja } from "../correos/avisos.js";
 import { Router } from "express";
 import crypto from "node:crypto";
-import { encolarCorreo, correoHabilitado } from "../correos/servicio.js";
+import { encolarCorreo, correoHabilitado, marcarPrecalentamientoCorreo } from "../correos/servicio.js";
 import { generarPdfBoleto, leerBoleto } from "../correos/boleto.js";
 import type { PoolClient } from "pg";
 import { conTransaccion, pool } from "../../bd/pool.js";
@@ -221,6 +221,7 @@ routerTaquilla.post(
         );
       return { id: idCupo, vence: ap.rows[0].vence };
     });
+    marcarPrecalentamientoCorreo();
     res.status("recuperado" in resultado ? 200 : 201).json({ datos: resultado });
   }),
 );
@@ -249,6 +250,7 @@ routerTaquilla.post(
   "/apartados/:id/confirmacion",
   exigirSesion,
   ruta(async (req, res) => {
+    const inicioConfirmacion = Date.now();
     const id = idEntero(req.params.id),
       u = res.locals.usuario;
     const resultado = await conTransaccion(async (c) => {
@@ -372,7 +374,14 @@ routerTaquilla.post(
       );
       return { id: r.rows[0].id, idPase: pase.id, correoPendiente };
     });
-    if (resultado.correoPendiente) res.locals.claveCorreoPrioritaria = "reserva:" + resultado.id;
+    if (resultado.correoPendiente) {
+      res.locals.claveCorreoPrioritaria = "reserva:" + resultado.id;
+      console.info("Reserva confirmada con correo pendiente", {
+        idReservacion: resultado.id,
+        idPase: resultado.idPase,
+        confirmacionMs: Date.now() - inicioConfirmacion,
+      });
+    }
     res.status("recuperado" in resultado ? 200 : 201).json({ datos: resultado });
   }),
 );
@@ -587,9 +596,7 @@ routerTaquilla.get(
   "/pases/:id/pdf",
   exigirSesion,
   ruta(async (req, res) => {
-    const b = await conTransaccion((c) =>
-      leerBoleto(c, idEntero(req.params.id), res.locals.usuario.id),
-    );
+    const b = await leerBoleto(pool, idEntero(req.params.id), res.locals.usuario.id);
     const { pdf } = await generarPdfBoleto(b);
     res
       .set({
@@ -618,18 +625,23 @@ routerTaquilla.post(
         )
       ).rowCount;
       if (reciente) fallo("Espera un minuto antes de reenviar.", 429);
+      const claveReenvio = "reenvio:" + id + ":" + crypto.randomUUID();
       await encolarCorreo(
         c,
         cuenta,
-        "reenvio:" + id + ":" + crypto.randomUUID(),
+        claveReenvio,
         { tipo: "boleto", idPase: id },
       );
       return {
+        claveReenvio,
         exito: true,
         mensaje: "El envío quedó pendiente; esto no confirma recepción.",
       };
     });
-    res.status(202).json({ datos: resultado });
+    res.locals.claveCorreoPrioritaria = resultado.claveReenvio;
+    res.status(202).json({
+      datos: { exito: resultado.exito, mensaje: resultado.mensaje },
+    });
   }),
 );
 
@@ -639,7 +651,7 @@ routerTaquilla.get(
   ruta(async (req, res) => {
     const id = idEntero(req.params.id),
       cuenta = res.locals.usuario.id;
-    await conTransaccion((c) => leerBoleto(c, id, cuenta));
+    await leerBoleto(pool, id, cuenta);
     const r = await pool.query(
       `SELECT estado,actualizada_en FROM infra.correo_salida WHERE id_cuenta=$1 AND id_pase=$2 ORDER BY creada_en DESC LIMIT 1`,
       [cuenta, id],
