@@ -451,6 +451,9 @@ function ContenidoApp() {
     // -------------------------------------------------------------
     // SUBSISTEMA 01: IDENTIDAD, PERFILES Y ADMINISTRACIÓN TÉCNICA
     // -------------------------------------------------------------
+    if (rutaActual === "/admin/bitacora") {
+      return <HistorialAccesosPagina navigate={navegarA} vistaInicial="bitacora" />;
+    }
     if (rutaActual === "/admin/expedientes")
       return <GestionIdentidadPagina vista="revision" navigate={navegarA} />;
     if (rutaActual === "/admin/restricciones")

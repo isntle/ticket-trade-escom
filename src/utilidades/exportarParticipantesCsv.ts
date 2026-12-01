@@ -142,6 +142,88 @@ export function filasParticipantesAutorizados(
   ];
 }
 
+export interface MetricaActividadExcel {
+  actividad: string;
+  fechaHorario: string;
+  recinto: string;
+  aforo: number;
+  reservaciones: number;
+  especiales: number;
+  disponibles: number;
+  asistencias: number;
+}
+
+export const ENCABEZADOS_RESUMEN_EXCEL = [
+  'Actividad',
+  'Fecha y horario',
+  'Recinto',
+  'Aforo',
+  'Reservaciones',
+  'Boletos especiales',
+  'Disponibles',
+  'Accesos registrados',
+  '% Ocupación',
+  '% Asistencia'
+] as const;
+
+export function filasResumenTaquillaExcel(
+  tituloEvento: string,
+  metricas: readonly MetricaActividadExcel[],
+): (string | number)[][] {
+  let totalAforo = 0;
+  let totalReservaciones = 0;
+  let totalEspeciales = 0;
+  let totalDisponibles = 0;
+  let totalAsistencias = 0;
+
+  const cuerpo: (string | number)[][] = metricas.map((m) => {
+    totalAforo += m.aforo;
+    totalReservaciones += m.reservaciones;
+    totalEspeciales += m.especiales;
+    totalDisponibles += m.disponibles;
+    totalAsistencias += m.asistencias;
+    const emitidos = m.reservaciones + m.especiales;
+    const ocupacion = m.aforo > 0 ? Math.min(100, Math.round((emitidos / m.aforo) * 100)) : 0;
+    const asistencia = emitidos > 0 ? Math.min(100, Math.round((m.asistencias / emitidos) * 100)) : 0;
+    return [
+      protegerValorFormulaCsv(m.actividad),
+      m.fechaHorario,
+      protegerValorFormulaCsv(m.recinto),
+      m.aforo,
+      m.reservaciones,
+      m.especiales,
+      m.disponibles,
+      m.asistencias,
+      `${ocupacion}%`,
+      `${asistencia}%`,
+    ];
+  });
+
+  const emitidosTotales = totalReservaciones + totalEspeciales;
+  const ocupacionTotal = totalAforo > 0 ? Math.min(100, Math.round((emitidosTotales / totalAforo) * 100)) : 0;
+  const asistenciaTotal = emitidosTotales > 0 ? Math.min(100, Math.round((totalAsistencias / emitidosTotales) * 100)) : 0;
+
+  return [
+    ['Evento', protegerValorFormulaCsv(tituloEvento)],
+    ['Generado', new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })],
+    [],
+    [...ENCABEZADOS_RESUMEN_EXCEL],
+    ...cuerpo,
+    [
+      'Totales',
+      '',
+      '',
+      totalAforo,
+      totalReservaciones,
+      totalEspeciales,
+      totalDisponibles,
+      totalAsistencias,
+      `${ocupacionTotal}%`,
+      `${asistenciaTotal}%`,
+    ],
+  ];
+}
+
 export function generarCsvParticipantesAutorizados(
   registros: readonly ParticipanteAutorizadoCsv[],
   filtros: FiltrosParticipantesCsv = {},

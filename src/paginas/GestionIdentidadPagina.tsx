@@ -25,6 +25,8 @@ import {
 } from "../dominio/identidad";
 import { guardarDocumentoIdentidad } from "../utilidades/documentosIdentidad";
 import { BotonVerDocumento, VisorDocumentoIdentidad, etiquetaTipoDocumento } from "../componentes/identidad/VisorDocumentoIdentidad";
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
+import { ListaRequisitosInline } from "../componentes/ui/ListaRequisitosInline";
 
 const apiStaff = transporteApi();
 type CuentaStaff = Pick<Usuario, "id" | "nombre" | "correo" | "estaActivo" | "correoConfirmado" | "eventosAsignadosStaff">;
@@ -91,9 +93,13 @@ export function GestionIdentidadPagina({
   const [ocupado, setOcupado] = useState(false);
   const operacionExpediente = useRef(false);
   const [mensaje, setMensaje] = useState("");
+  const [avisoExpediente, setAvisoExpediente] = useState<{
+    mensaje: string;
+    tipo: "advertencia" | "error";
+  } | null>(null);
   const { mostrarNotificacion } = useNotificaciones();
   const setErrorExpediente = (mensaje: string, tipo: "advertencia" | "error" = "advertencia") => {
-    if (mensaje) mostrarNotificacion(tipo === "error" ? "No se pudo enviar el expediente" : "Completa tu expediente", mensaje, tipo);
+    setAvisoExpediente(mensaje ? { mensaje, tipo } : null);
   };
   const [seleccion, setSeleccion] = useState<{
     id: string;
@@ -598,6 +604,66 @@ export function GestionIdentidadPagina({
                   </div>
                 </div>
               ))}
+              <ListaRequisitosInline
+                titulo="Requisitos de tu expediente"
+                items={[
+                  {
+                    clave: "motivo",
+                    texto: "Motivo de la verificación",
+                    cumple: Boolean(motivoSolicitud.trim()),
+                    detalle: "Explica brevemente para qué solicitas organizar eventos.",
+                  },
+                  {
+                    clave: "pdf",
+                    texto:
+                      cuenta.afiliacion === "externo"
+                        ? "Dos PDF distintos (existencia y representación)"
+                        : "Documento PDF adjunto",
+                    cumple:
+                      cuenta.afiliacion === "externo"
+                        ? archivos.length === 2 &&
+                          new Set(archivos.map((a) => a.tipo)).size === 2
+                        : archivos.length === 1,
+                    detalle: `Llevas ${archivos.length} de ${limiteDocumentos} archivo(s).`,
+                  },
+                  {
+                    clave: "fecha",
+                    texto: "Fecha de emisión en cada PDF",
+                    cumple:
+                      archivos.length > 0 &&
+                      archivos.every((a) => Boolean(a.fechaEmision)),
+                    detalle: "Captura la fecha de emisión que aparece en tu comprobante.",
+                  },
+                  ...(cuenta.afiliacion === "alumno"
+                    ? [
+                        {
+                          clave: "periodo",
+                          texto: "Periodo escolar y declaración de vigencia",
+                          cumple:
+                            archivos.length > 0 &&
+                            archivos.every(
+                              (a) =>
+                                !["constancia", "horario"].includes(a.tipo) ||
+                                (Boolean(a.periodo?.trim()) && Boolean(a.periodoActual)),
+                            ),
+                          detalle: "Indica el periodo escolar y marca la casilla de periodo actual.",
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+              {avisoExpediente && (
+                <AvisoResultado
+                  titulo={
+                    avisoExpediente.tipo === "error"
+                      ? "No se pudo enviar el expediente"
+                      : "Completa tu expediente"
+                  }
+                  mensaje={avisoExpediente.mensaje}
+                  tipo={avisoExpediente.tipo}
+                  alCerrar={() => setErrorExpediente("")}
+                />
+              )}
               <div className="flex flex-wrap gap-3">
                 <button
                   className={primario}

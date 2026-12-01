@@ -10,6 +10,7 @@ import { estadoSolicitudDesdeCatalogo } from "../../../src/servicios/contratoOrg
 import { asegurarInfraEspeciales } from "../taquilla/especiales.js";
 import { conConfiguracion, leerCalendario, leerPlazos } from '../organizacion/calendario.js';
 import { leerBloqueos } from '../organizacion/bloqueos.js';
+import { leerBitacoraInstitucional } from './bitacora.js';
 
 export const routerEstado = Router();
 export async function leerEstado(u: any, eventoEnlace?: string) {
@@ -393,7 +394,13 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     ? []
     : (
         await pool.query(
-          `SELECT id_notificacion::text id,titulo,mensaje,CASE WHEN tipo='disponibilidad' THEN '/eventos/' || referencia_destino ELSE referencia_destino END enlace,creada_en fecha,(leida_en IS NOT NULL) leida
+          `SELECT id_notificacion::text id,
+                  CASE WHEN titulo='Aviso ficticio' AND mensaje='Mensaje de prueba' THEN 'Reservación confirmada' ELSE titulo END titulo,
+                  CASE WHEN titulo='Aviso ficticio' AND mensaje='Mensaje de prueba' THEN 'Tu lugar está confirmado. Consulta tu boleto QR y horario vigente en Mis boletos.' ELSE mensaje END mensaje,
+                  CASE WHEN tipo='disponibilidad' THEN '/eventos/' || referencia_destino
+                       WHEN referencia_destino='/mis-boletos' THEN '/mis-reservaciones'
+                       ELSE referencia_destino END enlace,
+                  creada_en fecha,(leida_en IS NOT NULL) leida
            FROM ticket_trade."Notificacion"
            WHERE id_cuenta_destinataria=$1 AND tipo NOT IN ('evento_operacion','evento_recinto_pendiente','evento_recinto_resuelto')
            ORDER BY creada_en DESC,id_notificacion DESC`,
@@ -456,6 +463,24 @@ routerEstado.post('/evento-privado', origenSeguro, ruta(async (req, res) => {
     reservaciones: estado.listaReservaciones.filter(r => r.idEvento === id),
   } });
 }));
+routerEstado.get(
+  "/bitacora",
+  exigirSesion,
+  ruta(async (req, res) => {
+    const u = res.locals.usuario;
+    if (!u.roles.includes("admin") && !u.roles.includes("subdireccion")) {
+      fallo("Solo Administración o Subdirección pueden consultar la bitácora institucional.", 403);
+    }
+    const registros = await leerBitacoraInstitucional({
+      modulo: typeof req.query.modulo === "string" ? req.query.modulo : undefined,
+      busqueda: typeof req.query.busqueda === "string" ? req.query.busqueda : undefined,
+      desde: typeof req.query.desde === "string" ? req.query.desde : undefined,
+      hasta: typeof req.query.hasta === "string" ? req.query.hasta : undefined,
+      limite: typeof req.query.limite === "string" ? Number(req.query.limite) : undefined,
+    });
+    res.set("Cache-Control", "no-store").json({ datos: registros });
+  }),
+);
 routerEstado.get(
   "/",
   ruta(async (req, res) =>

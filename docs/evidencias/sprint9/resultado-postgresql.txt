@@ -1,4 +1,4 @@
-The files belonging to this database system will be owned by user "rjann".
+The files belonging to this database system will be owned by user "<usuario-local>".
 This user must also own the server process.
 
 The database cluster will be initialized with locale "C".
@@ -6,7 +6,7 @@ The default text search configuration will be set to "english".
 
 Data page checksums are disabled.
 
-creating directory C:/Users/rjann/Documents/Codex/2026-11-14/hola-chat-el-dia-de-hoy/work/pg-pruebas-herramientas17/ejecuciones/b2b070dc065b/datos ... ok
+creating directory <entorno-local>/pg-temporal ... ok
 creating subdirectories ... ok
 selecting dynamic shared memory implementation ... windows
 selecting default "max_connections" ... 25
@@ -19,7 +19,7 @@ syncing data to disk ... ok
 
 Success. You can now start the database server using:
 
-    ^"C^:^\Users^\rjann^\Documents^\Codex^\2026^-11^-14^\hola^-chat^-el^-dia^-de^-hoy^\work^\pg^-pruebas^-herramientas17^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"C^:^\Users^\rjann^\Documents^\Codex^\2026^-11^-14^\hola^-chat^-el^-dia^-de^-hoy^\work^\pg^-pruebas^-herramientas17^\ejecuciones^\b2b070dc065b^\datos^" -l logfile start
+    <entorno-local>/pg_ctl -D <entorno-local>/pg_ctl -l logfile start
 
 PostgreSQL 17 temporal listo, solo en loopback. Se ejecutará el runner desechable del repositorio.
 Modelo ER: 73 tablas, columnas, tipos, nulabilidad, 96 relaciones e integridad correctos.
@@ -33,7 +33,7 @@ Modelo ER: 73 tablas, columnas, tipos, nulabilidad, 96 relaciones e integridad c
   ✔ clases informativas se muestran y no impiden guardar un bloqueo autorizado (130.263ms)
   ✔ dos bloqueos competidores solo guardan uno y una firma antigua no omite la nueva ocupación (91.8533ms)
   ✔ una entrada registrada después de la revisión impide suspender y no modifica la actividad (375.7987ms)
-Error interno API {"codigo":"P0001","punto":["    at C:\\Users\\rjann\\Documents\\Codex\\2026-11-14\\hola-chat-el-dia-de-hoy\\work\\ticket-trade-escom-sprint9-calendario\\node_modules\\pg\\lib\\client.js:694:17","    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)","    at async conTransaccion (C:\\Users\\rjann\\Documents\\Codex\\2026-11-14\\hola-chat-el-dia-de-hoy\\work\\ticket-trade-escom-sprint9-calendario\\backend\\bd\\pool.ts:103:5)"]}
+Error interno API {"codigo":"P0001","punto":["    at <workspace>\\node_modules\\pg\\lib\\client.js:694:17","    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)","    at async conTransaccion (<workspace>\\backend\\bd\\pool.ts:103:5)"]}
   ✔ un fallo al confirmar la transacción revierte todo y el servidor no devuelve éxito (122.2999ms)
   ✔ la misma sesión pierde el permiso institucional cuando se retira su rol (189.0231ms)
 ✔ Sprint 9 PostgreSQL: calendario persistente, plazos anteriores, roles y bloqueos atómicos (10260.2113ms)

@@ -5,6 +5,7 @@ import { conTransaccion, pool } from "../../bd/pool.js";
 import { fallo, idEntero, ruta } from "../../comun/http.js";
 import { tokenPrivadoValido } from "../../comun/enlacePrivado.js";
 import { exigirSesion } from "../identidad/auth.js";
+import { comprobarPublicoPermitido } from "./publico.js";
 
 export const routerIntenciones = Router();
 
@@ -39,7 +40,7 @@ routerIntenciones.post("/actividades/:id/intencion", exigirSesion, ruta(async (r
   await conTransaccion(async c => {
     await preparar(c);
     const { rows: [actividad] } = await c.query(`
-      SELECT v.nombre visibilidad, e.token_enlace_privado token
+      SELECT a.id_evento::text evento, v.nombre visibilidad, e.token_enlace_privado token
       FROM ticket_trade."Actividad" a JOIN ticket_trade."Evento" e USING (id_evento)
       JOIN ticket_trade."VisibilidadEvento" v USING (id_visibilidad_evento)
       JOIN ticket_trade."EstadoEvento" ee USING (id_estado_evento)
@@ -52,6 +53,7 @@ routerIntenciones.post("/actividades/:id/intencion", exigirSesion, ruta(async (r
     if (!actividad || (actividad.visibilidad !== "Público" &&
         !tokenPrivadoValido(req.get("X-TicketTrade-Enlace"), actividad.token)))
       fallo("No puedes registrar intención para esta actividad.", 404);
+    await comprobarPublicoPermitido(c, actividad.evento, cuenta);
     await c.query(`INSERT INTO infra.intencion_asistencia(id_cuenta,id_actividad)
       VALUES ($1,$2) ON CONFLICT (id_cuenta,id_actividad) DO NOTHING`, [cuenta.id, id]);
   });

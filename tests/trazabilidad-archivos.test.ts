@@ -29,11 +29,10 @@ test('Trazabilidad de archivos: valida firmas mágicas y rechaza tamaños/tipos 
   const pdfValido = '%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF';
   await validarDocumentoIdentidad(new File([pdfValido], 'constancia.pdf', { type: 'application/pdf' }));
 
-  // Rechazo de PDF protegido con contraseña
-  const pdfCifrado = '%PDF-1.4\n/Encrypt 2 0 R\n%%EOF';
-  await assert.rejects(
-    validarDocumentoIdentidad(new File([pdfCifrado], 'protegido.pdf', { type: 'application/pdf' })),
-    /contraseña/,
+  // PDF institucional (SAES/IPN) con /Encrypt de solo lectura debe aceptarse
+  const pdfSaesSoloLectura = '%PDF-1.4\n/Encrypt 2 0 R\n%%EOF';
+  await validarDocumentoIdentidad(
+    new File([pdfSaesSoloLectura], 'HorarioAlumno_2024630259.pdf', { type: 'application/pdf' }),
   );
 
   // Rechazo de PDF con scripts o acciones

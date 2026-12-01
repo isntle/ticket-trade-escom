@@ -18,7 +18,8 @@ import {
   Star,
   Ticket,
   UserCog,
-  Users
+  Users,
+  XCircle
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAutenticacion } from '../contextos/AutenticacionContexto';
@@ -29,6 +30,7 @@ import { EstadoVacio } from '../componentes/ui/EstadoVacio';
 import { InsigniaEstado } from '../componentes/ui/InsigniaEstado';
 import { VentanaModal } from '../componentes/ui/VentanaModal';
 import { BoletoDigital, TipoBoletoEspecial } from '../tipos';
+import { apiActiva } from '../servicios/modoDatos';
 
 interface PropiedadesGestionBoletosEspeciales {
   eventId: string;
@@ -196,7 +198,9 @@ export const GestionBoletosEspecialesPagina: React.FC<PropiedadesGestionBoletosE
       setClaveIdempotencia(crypto.randomUUID());
       mostrarNotificacion(
         'Paquete de boletos generado',
-        `Se emitieron ${resultado.boletos.length} acreditación(es) ${ETIQUETAS_TIPO[tipoEspecial].toLowerCase()}.`,
+        apiActiva
+          ? `Se emitieron ${resultado.boletos.length} acreditación(es) ${ETIQUETAS_TIPO[tipoEspecial].toLowerCase()} y se programó el envío con QR y calendario al correo ${correoDestino}.`
+          : `Se emitieron ${resultado.boletos.length} acreditación(es) ${ETIQUETAS_TIPO[tipoEspecial].toLowerCase()}.`,
         'exito'
       );
     } finally {
@@ -587,6 +591,21 @@ export const GestionBoletosEspecialesPagina: React.FC<PropiedadesGestionBoletosE
                 className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-neutral-300 text-xs font-normal outline-none focus:ring-2 focus:ring-[#7a132b]/15 focus:border-[#7a132b]"
               />
             </div>
+            {correoDestino.trim() ? (
+              /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoDestino.trim()) ? (
+                <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {apiActiva
+                    ? 'Correo válido: el boleto con QR y calendario (.ics) se enviará automáticamente.'
+                    : 'Formato de correo válido.'}
+                </span>
+              ) : (
+                <span role="status" className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-rose-700">
+                  <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Ingresa un correo electrónico válido (ejemplo: invitado@dominio.com).
+                </span>
+              )
+            ) : null}
           </label>
 
           <AlertaMensaje

@@ -10,6 +10,7 @@ import { fallo, ruta, texto, idEntero, demoHabilitada } from "../../comun/http.j
 import { exigirSesion, proyectarUsuario } from "./auth.js";
 import { crearToken, consumirToken } from "./tokens.js";
 import { comprobarArchivo } from "../archivos/rutas.js";
+import { evaluarRequisitosContrasena } from "../../../src/utilidades/validaciones.js";
 
 export const routerPerfil = Router();
 routerPerfil.get(
@@ -117,13 +118,8 @@ routerPerfil.post(
   "/restablecer-password",
   ruta(async (req, res) => {
     const password = texto(req.body?.password, "la contraseña", 1024);
-    if (
-      password.length < 8 ||
-      !/[A-Z]/.test(password) ||
-      !/[a-z]/.test(password) ||
-      !/[0-9]/.test(password)
-    )
-      fallo("Usa 8 caracteres con mayúscula, minúscula y número.");
+    const evalPass = evaluarRequisitosContrasena(password);
+    if (!evalPass.valida) fallo(evalPass.mensajeFaltantes);
     const hash = await hashContrasena(password);
     await conTransaccion(async (c) => {
       const t = await consumirToken(
@@ -471,9 +467,32 @@ routerPerfil.post(
   ruta(async (req, res) => {
     const b = req.body || {},
       id = res.locals.usuario.id;
+    let requiereNuevaVerificacion = false;
     await conTransaccion(async (c) => {
+      const actual = (
+        await c.query(
+          `SELECT concat_ws(' ', c.nombres, c.primer_apellido, nullif(c.segundo_apellido, '')) AS nombre_actual,
+                  rr.nombre AS rol_registro,
+                  pi.nombre_entidad AS entidad_actual,
+                  pi.cargo AS cargo_actual
+             FROM ticket_trade."Cuenta" c
+             LEFT JOIN ticket_trade."PerfilUsuario" pu USING(id_cuenta)
+             LEFT JOIN ticket_trade."RolRegistro" rr USING(id_rol_registro)
+             LEFT JOIN infra.perfil_interfaz pi USING(id_cuenta)
+            WHERE c.id_cuenta = $1
+            FOR UPDATE OF c`,
+          [id],
+        )
+      ).rows[0];
+      const norm = (v: unknown) =>
+        typeof v === "string" ? v.trim().replace(/\s+/g, " ").toLowerCase() : "";
+
+      let cambioIdentidad = false;
       if (b.nombre !== undefined) {
         const nombre = texto(b.nombre, "el nombre", 200);
+        if (actual && norm(nombre) !== norm(actual.nombre_actual)) {
+          cambioIdentidad = true;
+        }
         const partes = nombre.split(/\s+/);
         await c.query(
           'UPDATE ticket_trade."Cuenta" SET nombres=$1,primer_apellido=$2,segundo_apellido=$3 WHERE id_cuenta=$4',
@@ -490,6 +509,20 @@ routerPerfil.post(
             [partes.at(-1), id],
           );
       }
+      if (actual?.rol_registro === "Externo") {
+        if (
+          typeof b.nombreOrganizacion === "string" &&
+          norm(b.nombreOrganizacion) !== norm(actual.entidad_actual)
+        ) {
+          cambioIdentidad = true;
+        }
+        if (
+          typeof b.puestoContacto === "string" &&
+          norm(b.puestoContacto) !== norm(actual.cargo_actual)
+        ) {
+          cambioIdentidad = true;
+        }
+      }
       await c.query(
         `INSERT INTO infra.perfil_interfaz(id_cuenta,numero_empleado,nombre_entidad,cargo,telefono) VALUES($1,$2,$3,$4,$5)
     ON CONFLICT(id_cuenta) DO UPDATE SET numero_empleado=COALESCE(EXCLUDED.numero_empleado,infra.perfil_interfaz.numero_empleado),nombre_entidad=COALESCE(EXCLUDED.nombre_entidad,infra.perfil_interfaz.nombre_entidad),cargo=COALESCE(EXCLUDED.cargo,infra.perfil_interfaz.cargo),telefono=COALESCE(EXCLUDED.telefono,infra.perfil_interfaz.telefono)`,
@@ -505,8 +538,67 @@ routerPerfil.post(
           ),
         ],
       );
+
+      // Si una persona verificada cambia nombre o datos de representación, su verificación
+      // pasa a nueva revisión documental conservando eventos aprobados y reservaciones.
+      if (cambioIdentidad) {
+        const vig = await c.query(
+          `SELECT v.id_verificacion::text id_verificacion, s.resuelta_en
+             FROM ticket_trade."Verificacion" v
+             JOIN ticket_trade."SolicitudVerificacion" s
+               ON s.id_solicitud_verificacion = v.id_solicitud_verificacion_aprobada
+            WHERE s.id_cuenta = $1
+              AND v.retirada_en IS NULL
+            ORDER BY v.id_verificacion DESC
+            LIMIT 1
+            FOR UPDATE OF v`,
+          [id],
+        );
+        if (vig.rowCount) {
+          requiereNuevaVerificacion = true;
+          await c.query("SELECT pg_advisory_xact_lock(744220261107::bigint)");
+          await c.query(
+            `UPDATE ticket_trade."Verificacion"
+                SET retirada_en = GREATEST(CURRENT_TIMESTAMP, $3::timestamptz),
+                    id_cuenta_retiro = $2,
+                    motivo_retiro = 'Actualización de datos de identidad en el perfil: requiere nueva verificación documental.'
+              WHERE id_verificacion = $1`,
+            [vig.rows[0].id_verificacion, id, vig.rows[0].resuelta_en],
+          );
+          await c.query(
+            'DELETE FROM ticket_trade."JefaturaAcademia" WHERE id_cuenta_empleada = $1',
+            [id],
+          );
+          await registrarAvisoBandeja(c, {
+            destinatario: id,
+            tipo: "verificacion_revalidar:" + vig.rows[0].id_verificacion,
+            titulo: "Tu verificación requiere nueva revisión",
+            mensaje:
+              "Motivo: Actualizaste tus datos de identidad en tu perfil.\n" +
+              "Siguiente paso: Tus eventos y reservaciones existentes se conservan; envía nuevamente tu expediente antes de solicitar nuevos eventos.",
+            referencia: "/mi-expediente",
+          });
+          await encolarAviso(
+            c,
+            id,
+            "verificacion-revalidar:" + vig.rows[0].id_verificacion,
+            "Tu verificación requiere nueva revisión",
+            "Actualizaste tus datos de identidad en tu perfil. Tus eventos y reservaciones existentes se conservan; envía tu expediente actualizado para volver a organizar eventos.",
+            "/mi-expediente",
+          );
+        }
+      }
     });
-    res.json({ datos: { usuario: await proyectarUsuario(id) } });
+    res.json({
+      datos: {
+        exito: true,
+        mensaje: requiereNuevaVerificacion
+          ? "Perfil actualizado. Como cambiaste datos de identidad, deberás renovar tu verificación documental; tus eventos y reservaciones se conservan."
+          : "Cambios de perfil guardados correctamente.",
+        requiereNuevaVerificacion,
+        usuario: await proyectarUsuario(id),
+      },
+    });
   }),
 );
 
@@ -714,6 +806,83 @@ routerPerfil.post(
       );
     });
     res.json({ datos: { exito: true } });
+  }),
+);
+
+routerPerfil.post(
+  "/usuarios/:id/verificacion/revocacion",
+  exigirSesion,
+  ruta(async (req, res) => {
+    const u = res.locals.usuario;
+    const titular = idEntero(req.params.id);
+    if (!u.roles.includes("admin"))
+      fallo("Solo Administración puede revocar una verificación.", 403);
+    if (titular === u.id)
+      fallo("No puedes revocar tu propia verificación.", 403);
+    const motivo = texto(req.body?.motivo, "el motivo de revocación", 500);
+    await conTransaccion(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(744220261107::bigint)");
+      const vig = await c.query(
+        `SELECT v.id_verificacion::text id_verificacion, s.resuelta_en
+           FROM ticket_trade."Verificacion" v
+           JOIN ticket_trade."SolicitudVerificacion" s
+             ON s.id_solicitud_verificacion = v.id_solicitud_verificacion_aprobada
+          WHERE s.id_cuenta = $1
+            AND v.retirada_en IS NULL
+          ORDER BY v.id_verificacion DESC
+          LIMIT 1
+          FOR UPDATE OF v`,
+        [titular],
+      );
+      if (!vig.rowCount) {
+        fallo("La cuenta no tiene una verificación vigente para revocar.", 409);
+      }
+      await c.query(
+        `UPDATE ticket_trade."Verificacion"
+            SET retirada_en = GREATEST(CURRENT_TIMESTAMP, $4::timestamptz),
+                id_cuenta_retiro = $2,
+                motivo_retiro = $3
+          WHERE id_verificacion = $1`,
+        [vig.rows[0].id_verificacion, u.id, motivo, vig.rows[0].resuelta_en],
+      );
+      // TT012: perder verificación retira la jefatura de academia si existía.
+      await c.query(
+        'DELETE FROM ticket_trade."JefaturaAcademia" WHERE id_cuenta_empleada = $1',
+        [titular],
+      );
+      // Cancela solicitudes de evento aún abiertas sin afectar eventos ya aprobados o publicados.
+      await c.query(
+        `UPDATE ticket_trade."SolicitudEvento" s
+            SET id_estado_solicitud_evento = (
+                  SELECT id_estado_solicitud_evento
+                    FROM ticket_trade."EstadoSolicitudEvento"
+                   WHERE nombre = 'Cancelada'
+                ),
+                version_edicion = s.version_edicion + 1
+           FROM ticket_trade."Evento" e, ticket_trade."EstadoSolicitudEvento" es
+          WHERE e.id_evento = s.id_evento
+            AND es.id_estado_solicitud_evento = s.id_estado_solicitud_evento
+            AND e.id_cuenta_organizadora = $1
+            AND es.nombre IN ('Borrador', 'En revisión', 'Requiere corrección')`,
+        [titular],
+      );
+      await registrarAvisoBandeja(c, {
+        destinatario: titular,
+        tipo: "verificacion_revocada:" + vig.rows[0].id_verificacion,
+        titulo: "Tu verificación como organizador fue revocada",
+        mensaje: `Motivo: ${motivo}\nSiguiente paso: Tus eventos aprobados y reservaciones existentes se conservan; consulta tu expediente para conocer tu estado actual.`,
+        referencia: "/mi-expediente",
+      });
+      await encolarAviso(
+        c,
+        titular,
+        "verificacion-revocada:" + vig.rows[0].id_verificacion,
+        "Tu verificación como organizador fue revocada",
+        `Administración revocó tu verificación documental. Motivo: ${motivo}. Los eventos ya aprobados y reservaciones existentes se conservan.`,
+        "/mi-expediente",
+      );
+    });
+    res.json({ datos: { exito: true, mensaje: "Verificación revocada correctamente." } });
   }),
 );
 

@@ -50,7 +50,7 @@ export function validarBoletaIPN(boleta: string): ResultadoValidacion {
   if (!boletaIdentidadValida(b)) {
     return {
       esValido: false,
-      mensaje: 'La boleta debe tener diez dígitos o los prefijos PE o PP seguidos de ocho dígitos.'
+      mensaje: 'La boleta debe tener 10 dígitos empezando con el año de ingreso (ej. 2024630123) o prefijo PE/PP seguido de 8 dígitos.'
     };
   }
 
@@ -75,6 +75,34 @@ export function validarNumeroEmpleadoIPN(numeroEmpleado: string): ResultadoValid
   }
 
   return { esValido: true };
+}
+
+export interface EstadoRequisitosContrasena {
+  longitud: boolean;
+  mayuscula: boolean;
+  minuscula: boolean;
+  numero: boolean;
+  valida: boolean;
+  faltantes: string[];
+  mensajeFaltantes: string;
+}
+
+export function evaluarRequisitosContrasena(password: string): EstadoRequisitosContrasena {
+  const valor = typeof password === 'string' ? password : '';
+  const longitud = valor.length >= 8;
+  const mayuscula = /[A-Z]/.test(valor);
+  const minuscula = /[a-z]/.test(valor);
+  const numero = /[0-9]/.test(valor);
+  const faltantes: string[] = [];
+  if (!longitud) faltantes.push('al menos 8 caracteres');
+  if (!mayuscula) faltantes.push('una letra mayúscula');
+  if (!minuscula) faltantes.push('una letra minúscula');
+  if (!numero) faltantes.push('un número');
+  const valida = faltantes.length === 0;
+  const mensajeFaltantes = valida
+    ? ''
+    : `La contraseña debe incluir: ${faltantes.join(', ')}.`;
+  return { longitud, mayuscula, minuscula, numero, valida, faltantes, mensajeFaltantes };
 }
 
 /**

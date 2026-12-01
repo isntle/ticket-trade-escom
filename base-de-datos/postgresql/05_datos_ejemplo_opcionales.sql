@@ -81,7 +81,7 @@ INSERT INTO "InvitacionStaff" ("id_invitacion_staff","id_evento","id_cuenta_invi
 INSERT INTO "StaffEvento" ("id_evento","id_cuenta") OVERRIDING SYSTEM VALUE VALUES (1001,1006);
 INSERT INTO "EntradaOrdinaria" ("id_entrada_ordinaria","id_reservacion","id_cuenta_operadora","registrada_en") OVERRIDING SYSTEM VALUE VALUES (1001,1001,1006,CURRENT_TIMESTAMP);
 INSERT INTO "EntradaEspecial" ("id_entrada_especial","id_boleto_especial","id_cuenta_operadora","registrada_en") OVERRIDING SYSTEM VALUE VALUES (1001,1001,1006,CURRENT_TIMESTAMP);
-INSERT INTO "Notificacion" ("id_notificacion","id_cuenta_destinataria","tipo","titulo","mensaje","creada_en","referencia_destino") OVERRIDING SYSTEM VALUE VALUES (1001,1004,'confirmacion','Aviso ficticio','Mensaje de prueba',CURRENT_TIMESTAMP,'/mis-boletos');
+INSERT INTO "Notificacion" ("id_notificacion","id_cuenta_destinataria","tipo","titulo","mensaje","creada_en","referencia_destino") OVERRIDING SYSTEM VALUE VALUES (1001,1004,'confirmacion','Reservación confirmada','Tu lugar en el evento está confirmado. Consulta tu boleto QR y horario vigente en Mis boletos.',CURRENT_TIMESTAMP,'/mis-reservaciones');
 INSERT INTO "EnvioCorreo" ("id_envio_correo","destinatario","asunto","contenido","id_estado_envio_correo","intentos","id_notificacion") OVERRIDING SYSTEM VALUE VALUES (1001,'cuenta1004@example.invalid','Mensaje ficticio','No enviar: escenario de integridad',1,0,1001);
 SELECT ticket_trade.validar_integridad();
 -- Los ejemplos utilizan IDs explícitos; continuar las identidades después del mayor ID.

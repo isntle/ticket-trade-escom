@@ -74,6 +74,59 @@ export function plantillaBoleto(b: DatosBoleto, url: string, pdfAdjunto = true):
       `\n${pdfAdjunto ? 'Tu QR y PDF están adjuntos.' : 'Tu QR está adjunto. Descarga el PDF en Mis boletos.'}\nConsulta el estado vigente: ${url}`,
   };
 }
+export function plantillaBoletoEspecial(
+  datos: {
+    titular: string;
+    tipoEtiqueta: string;
+    tituloEvento: string;
+    actividad: string;
+    fecha: string;
+    inicio: string;
+    fin: string;
+    recinto: string;
+    lugar: string;
+    codigoManual: string;
+  },
+  url: string,
+): Mensaje {
+  const f = fechaBoleto(datos.fecha);
+  const subject = `Tu boleto ${datos.tipoEtiqueta} · ${datos.tituloEvento}`;
+  const cuerpo =
+    `<p style="font-size:16px;line-height:1.7;color:#60545b">Se emitió una acreditación especial (<strong>${e(datos.tipoEtiqueta)}</strong>) para asistir a este evento en ESCOM. Presenta el código QR adjunto al llegar.</p>` +
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:26px 0;background:#faf6f7;border:1px solid #e8dce1;border-radius:12px">` +
+    `<tr><td style="padding:23px 24px;border-bottom:1px dashed #d5bfc9">` +
+    `<p style="margin:0 0 10px;font-size:10px;letter-spacing:2px;font-weight:bold;color:#7a132b">ACREDITACIÓN ESPECIAL · ${e(datos.tipoEtiqueta.toUpperCase())}</p>` +
+    `<h2 style="margin:0;font-size:24px;line-height:1.2;color:#2e2329">${e(datos.tituloEvento)}</h2>` +
+    `<p style="margin:14px 0 0;font-size:13px;color:#72626b">Titular<br><strong style="font-size:16px;color:#352830">${e(datos.titular)}</strong></p>` +
+    `</td></tr>` +
+    `<tr><td align="center" style="padding:24px;background:white">` +
+    `<img src="cid:qr-tickettrade" alt="Código QR de tu boleto especial para ${e(datos.tituloEvento)}" width="190" height="190" style="display:block;width:190px;height:190px;max-width:100%">` +
+    `<p style="font-size:12px;line-height:1.7;color:#6f626a;margin:13px 0 0">Código manual de respaldo: <strong style="font-family:monospace;color:#7a132b">${e(datos.codigoManual)}</strong></p>` +
+    `</td></tr></table>` +
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>` +
+    `<td width="55" valign="top" style="padding:18px 12px 18px 0;border-bottom:1px solid #eee8eb"><p style="margin:0;font-size:28px;font-weight:bold;color:#7a132b;line-height:1">${e(f.dia)}</p><p style="margin:5px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#7b7277">${e(f.mes)}</p></td>` +
+    `<td valign="top" style="padding:18px 0;border-bottom:1px solid #eee8eb"><p style="margin:0 0 7px;font-weight:bold;font-size:17px;color:#2e2329">${e(datos.actividad)}</p><p style="margin:0;font-size:14px;line-height:1.7;color:#60545b">${e(datos.inicio)}–${e(datos.fin)} h · ${e(datos.recinto)}<br><strong style="color:#3c3036">${e(datos.lugar)}</strong></p></td>` +
+    `</tr></table>`;
+  return {
+    subject,
+    html: marco(
+      `${datos.tituloEvento} · Tu boleto ${datos.tipoEtiqueta} está listo`,
+      `Tu boleto ${datos.tipoEtiqueta} está listo`,
+      datos.titular,
+      cuerpo,
+      "Ver cartelera de Ticket Trade",
+      url,
+      "Este pase es personal y se valida en puerta 30 minutos antes del inicio. Si el organizador lo invalida o reprograma la actividad, recibirás aviso en este correo.",
+    ),
+    text:
+      `Hola, ${datos.titular}.\n` +
+      `Boleto especial (${datos.tipoEtiqueta}) · ${datos.tituloEvento}\n` +
+      `${datos.actividad}: ${datos.fecha}, ${datos.inicio}-${datos.fin}, ${datos.recinto}, ${datos.lugar}.\n` +
+      `Código manual: ${datos.codigoManual}\n` +
+      `Tu código QR y el archivo de calendario (.ics) están adjuntos.\n` +
+      `Consulta más detalles en: ${url}`,
+  };
+}
 export function plantillaAviso(
   nombre: string,
   titulo: string,

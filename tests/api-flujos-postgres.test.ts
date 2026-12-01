@@ -486,15 +486,27 @@ test(
       idActividad: actividad, codigo: boleto.codigo_qr, idOperadorEsperado: "1006",
     }, admin);
     assert.equal(otraCuenta.status, 401);
+    // Un asistente ajeno sin rol de staff ni organizador del evento no puede registrar check-in (403).
     assert.equal(
       (
         await pedir(
           "/api/taquilla/checkin",
           { idActividad: actividad, codigo: boleto.codigo_qr },
-          ganador,
+          estudiante,
         )
       ).status,
       403,
+    );
+    // El organizador dueño del evento sí está autorizado por RF-22/BR-50 y llega a la regla de ventana horaria (409).
+    assert.equal(
+      (
+        await pedir(
+          "/api/taquilla/checkin",
+          { idActividad: actividad, codigo: boleto.codigo_qr },
+          cookie,
+        )
+      ).status,
+      409,
     );
     assert.equal(
       (

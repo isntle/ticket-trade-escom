@@ -15,6 +15,7 @@ import { fallo, ruta, idEntero, texto } from "../../comun/http.js";
 import {obtenerMensajeErrorCruce} from "../../../src/dominio/crucesReservas.js";
 import { routerEspeciales } from "./especiales.js";
 import { tokenPrivadoValido } from '../../comun/enlacePrivado.js';
+import { comprobarPublicoPermitido } from "./publico.js";
 
 export const routerTaquilla = Router();
 routerTaquilla.use((req, res, next) =>
@@ -24,9 +25,41 @@ routerTaquilla.use(routerEspeciales);
 routerTaquilla.use(routerIntenciones);
 routerTaquilla.use(routerAvisosCupo);
 const bloquear=liberarApartadosVencidos;
+const LIMITE_CHECKIN_MANUAL_POR_MINUTO = 20;
+const VENTANA_CHECKIN_MANUAL_MS = 60_000;
+const fallosCheckinManual = new Map<string, number[]>();
+
+function registrarFalloManualCheckin(idOperador: string, ahora: number) {
+  const recientes = (fallosCheckinManual.get(idOperador) || []).filter(
+    (t) => ahora - t < VENTANA_CHECKIN_MANUAL_MS,
+  );
+  recientes.push(ahora);
+  fallosCheckinManual.set(idOperador, recientes);
+  if (fallosCheckinManual.size > 2000) {
+    for (const [k, v] of fallosCheckinManual) {
+      if (!v.some((t) => ahora - t < VENTANA_CHECKIN_MANUAL_MS)) {
+        fallosCheckinManual.delete(k);
+      }
+    }
+  }
+}
+
+function segundosBloqueoManualCheckin(idOperador: string, ahora: number): number {
+  const recientes = (fallosCheckinManual.get(idOperador) || []).filter(
+    (t) => ahora - t < VENTANA_CHECKIN_MANUAL_MS,
+  );
+  if (recientes.length === 0) {
+    fallosCheckinManual.delete(idOperador);
+    return 0;
+  }
+  fallosCheckinManual.set(idOperador, recientes);
+  if (recientes.length < LIMITE_CHECKIN_MANUAL_POR_MINUTO) return 0;
+  return Math.max(1, Math.ceil((recientes[0] + VENTANA_CHECKIN_MANUAL_MS - ahora) / 1000));
+}
+
 async function actividad(c: PoolClient, id: string) {
   const r = await c.query(
-    `SELECT a.*,a.id_evento::text evento,ta.nombre acceso,ea.nombre estado,ee.nombre estado_evento,v.nombre visibilidad,e.token_enlace_privado,
+    `SELECT a.*,a.id_evento::text evento,e.id_cuenta_organizadora::text organizador,ta.nombre acceso,ea.nombre estado,ee.nombre estado_evento,v.nombre visibilidad,e.token_enlace_privado,
     (${SQL_BLOQUEO_ACTIVIDAD} IS NOT NULL) afectada,
     (a.fecha+a.hora_inicio) AT TIME ZONE 'America/Mexico_City' inicio,(a.fecha+a.hora_fin) AT TIME ZONE 'America/Mexico_City' fin
     FROM ticket_trade."Actividad" a JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."TipoAcceso" ta USING(id_tipo_acceso)
@@ -148,6 +181,7 @@ routerTaquilla.post(
       await bloquear(c);
       const a = await actividad(c, id);
       reservable(a, b.token);
+      await comprobarPublicoPermitido(c, a.evento, u);
       const existente = await c.query(
         `SELECT 1 FROM ticket_trade."Reservacion" r JOIN ticket_trade."BoletoEvento" b USING(id_boleto_evento)
       JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo) JOIN ticket_trade."EstadoReservacion" er USING(id_estado_reservacion)
@@ -276,6 +310,7 @@ routerTaquilla.post(
         fallo("El apartado ya no está disponible. Si ya lo confirmaste, revisa Mis boletos. Si venció, vuelve a elegir un lugar o cupo.", 409, "APARTADO_NO_DISPONIBLE");
       const a = await actividad(c, ap.rows[0].actividad);
       reservable(a, req.body?.token);
+      await comprobarPublicoPermitido(c, a.evento, u);
       const cruce = await c.query(
         `SELECT a2.nombre AS actividad,e2.titulo AS evento,a2.id_evento::text AS id_evento,
           to_char(a2.hora_inicio,'HH24:MI') AS inicio,to_char(a2.hora_fin,'HH24:MI') AS fin
@@ -411,8 +446,14 @@ routerTaquilla.post(
       );
       if (!r.rowCount) fallo("La reservación no puede cancelarse.", 409);
       const a = await actividad(c, r.rows[0].actividad);
-      if (new Date(a.inicio).getTime() <= Date.now())
+      const inicioMs = new Date(a.inicio).getTime();
+      if (inicioMs <= Date.now())
         fallo("La actividad ya comenzó.", 409);
+      if (inicioMs - Date.now() < 24 * 60 * 60 * 1000)
+        fallo(
+          "Las reservaciones solo pueden cancelarse con al menos 24 horas de anticipación.",
+          409,
+        );
       await c.query(
         `UPDATE ticket_trade."Reservacion" SET id_estado_reservacion=(SELECT id_estado_reservacion FROM ticket_trade."EstadoReservacion" WHERE nombre='Cancelada'),
       cancelada_en=clock_timestamp(),id_causa_cancelacion_reservacion=(SELECT id_causa_cancelacion_reservacion FROM ticket_trade."CausaCancelacionReservacion" WHERE nombre='Cancelación voluntaria') WHERE id_reservacion=$1`,
@@ -470,9 +511,20 @@ routerTaquilla.post(
   ruta(async (req, res) => {
     const u = res.locals.usuario,
       id = idEntero(req.body?.idActividad),
-      codigo = texto(req.body?.codigo, "el código", 200);
+      codigo = texto(req.body?.codigo, "el código", 200),
+      capturaManual = req.body?.capturaManual === true;
     if (req.body.idOperadorEsperado !== undefined && String(u.id) !== req.body.idOperadorEsperado)
       fallo("Vuelve a iniciar sesión con la cuenta que capturó los escaneos.", 401);
+    if (capturaManual) {
+      const esperaSeg = segundosBloqueoManualCheckin(String(u.id), Date.now());
+      if (esperaSeg > 0) {
+        fallo(
+          `Límite de capturas manuales excedido. Espera ${esperaSeg} s antes de intentar de nuevo.`,
+          429,
+          "LIMITE_CAPTURA_MANUAL",
+        );
+      }
+    }
     const resultado = await conTransaccion(async (c) => {
       await bloquear(c);
       const a = await actividad(c, id);
@@ -480,8 +532,10 @@ routerTaquilla.post(
         'SELECT 1 FROM ticket_trade."StaffEvento" WHERE id_evento=$1 AND id_cuenta=$2',
         [a.evento, u.id],
       );
-      if (!staff.rowCount && !u.roles.includes("admin"))
-        fallo("Solo el personal asignado puede registrar el acceso.", 403);
+      const esOrganizadorPropio =
+        u.roles.includes("organizador") && String(a.organizador) === String(u.id);
+      if (!staff.rowCount && !u.roles.includes("admin") && !esOrganizadorPropio)
+        fallo("Solo el personal asignado o el organizador del evento puede registrar el acceso.", 403);
       if (a.acceso === "Entrada libre")
         fallo(
           "Esta actividad es de entrada libre y no utiliza control de acceso.",
@@ -585,6 +639,9 @@ routerTaquilla.post(
       );
       if (paseExistente.rowCount) {
         fallo("El pase no tiene una reservación para esta actividad.", 409);
+      }
+      if (capturaManual) {
+        registrarFalloManualCheckin(String(u.id), Date.now());
       }
       fallo("El código no corresponde a un boleto emitido.", 409);
     });

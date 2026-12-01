@@ -19,13 +19,14 @@ routerArchivos.post(
       fallo("Selecciona un archivo válido.");
     if (mime === "application/pdf") {
       const contenido = bytes.toString("latin1");
+      // Se permite /Encrypt porque constancias y horarios del SAES/IPN traen permisos de solo lectura sin requerir contraseña para abrir.
       if (
         !/\.pdf$/i.test(nombre) ||
-        !contenido.startsWith("%PDF-") ||
+        !contenido.slice(0, 1024).includes("%PDF-") ||
         !contenido.includes("%%EOF") ||
-        /\/(Encrypt|JavaScript|JS|Launch|EmbeddedFiles)\b/.test(contenido)
+        /\/(JavaScript|JS|Launch|EmbeddedFiles)\b/.test(contenido)
       )
-        fallo("Usa un PDF válido, sin contraseña, acciones ni adjuntos.");
+        fallo("Usa un PDF válido, sin acciones ni adjuntos incrustados.");
     } else {
       if (bytes.length > 5 * 1024 * 1024)
         fallo("El cartel admite hasta 5 MiB.");

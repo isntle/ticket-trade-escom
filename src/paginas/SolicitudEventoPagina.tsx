@@ -10,6 +10,8 @@ import { volverA, volverASeccion } from '../dominio/navegacion';
 import { DiaSolicitud } from "../componentes/recintos/DiaSolicitud";
 import { validarDistribuciones } from "../dominio/distribucionSolicitud";
 import { VentanaModal } from "../componentes/ui/VentanaModal";
+import { AvisoResultado } from "../componentes/ui/AvisoResultado";
+import { ListaRequisitosInline } from "../componentes/ui/ListaRequisitosInline";
 import { restriccionIdentidadVigente } from "../dominio/identidad";
 import {
   esFechaUrgente,
@@ -119,9 +121,10 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
     () => solicitudEnEdicion?.urlDocumento || captura.urlDocumento,
   );
   const [errorDocumento, cambiarErrorDocumento] = useState("");
-  const setErrorDocumento = (mensaje: string) => { cambiarErrorDocumento(mensaje); if (mensaje) mostrarNotificacion("No se pudo adjuntar el documento", mensaje, "error"); };
+  const [errorFormulario, cambiarErrorFormulario] = useState("");
+  const setErrorDocumento = (mensaje: string) => { cambiarErrorDocumento(mensaje); };
   const setErrorFormulario = (mensaje: string) => {
-    if (mensaje) mostrarNotificacion("Revisa tu solicitud", mensaje, "advertencia");
+    cambiarErrorFormulario(mensaje);
   };
   const [resumenEnvioAbierto, setResumenEnvioAbierto] = useState(false);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
@@ -802,7 +805,11 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
                     Documento adjunto: {nombreDocumento}
                   </span>
                 )}
-
+                {errorDocumento && (
+                  <span role="alert" className="mt-1 block text-xs font-medium text-rose-700">
+                    {errorDocumento}
+                  </span>
+                )}
               </label>
             </div>
 
@@ -814,6 +821,15 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
               <label className="block font-semibold text-neutral-800">Visibilidad del evento *<select aria-label="Visibilidad del evento" className="mt-1 w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm" value={visibilidad} onChange={e=>setVisibilidad(e.target.value as VisibilidadEvento)}><option value="publico">Público</option><option value="interno">Comunidad IPN</option><option value="privado">Privado, mediante enlace</option></select><span className="mt-2 block text-xs font-normal text-neutral-500">El tipo de acceso y el aforo se definen en cada actividad.</span></label>
             </div>
           </div>
+
+          <section className="pt-4 border-t border-neutral-100" aria-label="Itinerarios adjuntos por día">
+            <EditorItinerarios
+              fechas={fechas.map(f => f.fecha)}
+              itinerarios={itinerarios}
+              alCambiar={setItinerarios}
+              alCambiarEstado={(fecha, estado) => setEstadoItinerarios(prev => ({ ...prev, [fecha]: estado }))}
+            />
+          </section>
 
           {/* ========================================================================= */}
           {/* CALENDARIO Y RECINTOS: DÍA 1, DÍA 2, DÍA 3 (Reemplazando "Jornada")       */}
@@ -891,14 +907,54 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
           </div>
         </div>
 
-        <section className="mt-8 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs sm:p-7" aria-label="Itinerarios adjuntos por día">
-              <EditorItinerarios
-                fechas={fechas.map(f => f.fecha)}
-                itinerarios={itinerarios}
-                alCambiar={setItinerarios}
-                alCambiarEstado={(fecha, estado) => setEstadoItinerarios(prev => ({ ...prev, [fecha]: estado }))}
-              />
-        </section>
+        <ListaRequisitosInline
+          titulo="Requisitos antes de enviar"
+          items={[
+            {
+              clave: "datos",
+              texto: "Título y descripción del evento",
+              cumple: Boolean(titulo.trim() && descripcion.trim()),
+              detalle: "Completa el título y una descripción clara del evento.",
+            },
+            {
+              clave: "cartel",
+              texto: "Cartel del evento adjunto",
+              cumple: Boolean(urlImagen) && !errorBanner && !cargandoBanner,
+              detalle: errorBanner || "Adjunta una imagen JPEG o PNG (máximo 5 MiB).",
+            },
+            {
+              clave: "actividades",
+              texto: "Actividades con recinto, fecha y horario válido",
+              cumple:
+                fechas.length > 0 &&
+                fechas.every(
+                  (d) =>
+                    Boolean(d.idRecinto && d.fecha && d.horaInicio && d.horaFin) &&
+                    d.horaFin > d.horaInicio,
+                ),
+              detalle: "Verifica recinto, fecha y horario en cada actividad.",
+            },
+            ...(fechasFueraDeAnticipacion.length > 0 || viaExtraordinaria
+              ? [
+                  {
+                    clave: "justificacion",
+                    texto: "Justificación extraordinaria (< 7 días hábiles)",
+                    cumple: Boolean(justificacionExcepcional.trim()),
+                    detalle: "Explica la causa urgente para solicitar por vía extraordinaria.",
+                  },
+                ]
+              : []),
+          ]}
+        />
+
+        {errorFormulario && (
+          <AvisoResultado
+            titulo="Revisa tu solicitud antes de continuar"
+            mensaje={errorFormulario}
+            tipo="advertencia"
+            alCerrar={() => setErrorFormulario("")}
+          />
+        )}
 
         {/* Acciones de Envío */}
         <div className="flex flex-wrap items-center justify-end gap-3 pt-2">

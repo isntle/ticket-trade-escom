@@ -532,10 +532,9 @@ test("la carga comprueba el PDF real y rechaza extensión falsa, cifrado, accion
   await assert.rejects(
     validarDocumentoIdentidad(new File([bytes], "prueba.png")),
   );
-  await assert.rejects(
-    validarDocumentoIdentidad(
-      new File(["%PDF-1.4 /Encrypt 1 0 R %%EOF"], "prueba.pdf"),
-    ),
+  // Horarios y constancias oficiales del SAES/IPN incluyen /Encrypt por permisos de solo lectura
+  await validarDocumentoIdentidad(
+    new File(["%PDF-1.4 /Encrypt 1 0 R %%EOF"], "HorarioAlumno_2024630259.pdf"),
   );
   await assert.rejects(
     validarDocumentoIdentidad(

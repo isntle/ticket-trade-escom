@@ -12,7 +12,8 @@ import { volverASeccion, reemplazarParametrosUrl } from '../dominio/navegacion';
 import { REGLA_INGRESO_ACTIVIDAD, agruparActividadesPorDia, describirActividad, fechaLegible, horaOficial, horarioActividad } from '../dominio/presentacionActividad';
 import React, { useEffect, useRef, useState } from 'react';
 import type { BrowserQRCodeReader, IScannerControls } from '@zxing/browser';
-import { ArrowRight, Camera, CheckCircle, Lock, QrCode, Users, XCircle } from 'lucide-react';
+import { ArrowRight, Camera, CheckCircle, Lock, QrCode, Users, Volume2, VolumeX, XCircle } from 'lucide-react';
+import { guardarPreferenciaSonidoCheckin, leerPreferenciaSonidoCheckin, reproducirFeedbackCheckin } from '../utilidades/feedbackCheckin';
 import { useDatos } from '../contextos/DatosContexto';
 import { useAutenticacion } from '../contextos/AutenticacionContexto';
 import { useNotificaciones } from '../contextos/NotificacionesContexto';
@@ -64,18 +65,26 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
   const validacionEnCurso = useRef(false);
   const [faseControl, setFaseControl] = useState<'seleccion' | 'lector'>('seleccion');
   const [ahoraSistema, setAhoraSistema] = useState(Date.now());
+  const [sonidoActivo, setSonidoActivo] = useState<boolean>(() => leerPreferenciaSonidoCheckin());
+  const alternarSonido = () => {
+    setSonidoActivo((prev) => {
+      const siguiente = !prev;
+      guardarPreferenciaSonidoCheckin(siguiente);
+      return siguiente;
+    });
+  };
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlesCamara = useRef<IScannerControls | null>(null);
   const lectorQr = useRef<BrowserQRCodeReader | null>(null);
   const leyendoQr = useRef(false);
   const reanudarCamaraAlContinuar = useRef(false);
 
-  // Solo eventos propios del organizador, asignados explícitamente al Staff o administrados por Admin.
+  // Solo eventos propios del organizador (RF-22 / BR-50), asignados explícitamente al Staff o administrados por Admin.
   const eventosPermitidos = listaEventos.filter((ev) => {
     if (!usuarioActual) return false;
     const esResponsable =
       usuarioActual.roles.includes('admin') ||
-      (!apiActiva && usuarioActual.roles.includes('organizador') && ev.idOrganizador === usuarioActual.id) ||
+      (usuarioActual.roles.includes('organizador') && ev.idOrganizador === usuarioActual.id) ||
       (usuarioActual.roles.includes('staff') && Boolean(usuarioActual.eventosAsignadosStaff?.includes(ev.id)));
     return esResponsable && ev.fechas.some(fecha => validaBoleto(fecha, ev));
   });
@@ -200,6 +209,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
   const ejecutarEscaneo = async (codigoAProcesar: string, validarFormatoManual = false) => {
     if (!codigoAProcesar.trim() || validacionEnCurso.current) return;
     if (!/^(?:TT-[A-F0-9]{32}|[A-F0-9]{64}|[A-F0-9]{16})$/i.test(codigoAProcesar.trim())) {
+      reproducirFeedbackCheckin('rechazo', sonidoActivo);
       setUltimoResultado({ exito: false, resultado: 'codigo_no_reconocido', mensaje: 'Código no reconocido. Verifica que sea el identificador completo del boleto Ticket Trade.' });
       return;
     }
@@ -220,6 +230,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
 
     if (pendientes.habilitado && !navigator.onLine && fechaSeleccionada) {
       const guardado = pendientes.guardar(codigoAProcesar.trim(), fechaSeleccionada.id);
+      reproducirFeedbackCheckin(guardado ? 'pendiente' : 'rechazo', sonidoActivo);
       mostrarNotificacion(guardado ? 'Escaneo pendiente' : 'No se guardó el escaneo',
         guardado ? 'Se enviará al recuperar conexión. El acceso aún no está validado.' : 'La cola está llena o el navegador no puede guardarla. Recupera la conexión antes de continuar.',
         guardado ? 'advertencia' : 'error');
@@ -233,15 +244,18 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
       const res = await procesarCheckIn(
         codigoAProcesar.trim(), usuarioActual?.nombre || 'Staff ESCOM',
         fechaSeleccionada?.id, usuarioActual || undefined, eventoSeleccionado?.id,
+        validarFormatoManual,
       );
       if (validarFormatoManual && res.resultado === 'inexistente' && usuarioActual) {
         const instante = Date.now();
         guardarIntentoManualInexistente(usuarioActual.id, instante);
         setAhoraSistema(instante);
       }
+      reproducirFeedbackCheckin(res.exito ? 'exito' : 'rechazo', sonidoActivo);
       setUltimoResultado({ ...res, horaRegistro: horaOficial(Date.now()) });
       setCodigoIngresado('');
     } catch {
+      reproducirFeedbackCheckin('rechazo', sonidoActivo);
       setUltimoResultado({ exito: false, resultado: 'validacion_no_confirmada',
         mensaje: 'Comprueba si la entrada se registró antes de volver a escanear el mismo boleto.' });
     } finally {
@@ -354,10 +368,27 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
             </div>
           ) : (
             <>
-              <section className="mb-5 border-b border-neutral-200 pb-4" aria-label="Actividad en control">
-                <p className="text-sm font-medium text-neutral-600">{eventoSeleccionado.titulo}</p>
-                <h2 className="mt-1 text-xl font-bold leading-snug text-neutral-900">{nombreActividadSeleccionada}</h2>
-                <p className="mt-1 text-sm text-neutral-600">{resumenActividad}</p>
+              <section className="mb-5 flex flex-col gap-3 border-b border-neutral-200 pb-4 sm:flex-row sm:items-end sm:justify-between" aria-label="Actividad en control">
+                <div>
+                  <p className="text-sm font-medium text-neutral-600">{eventoSeleccionado.titulo}</p>
+                  <h2 className="mt-1 text-xl font-bold leading-snug text-neutral-900">{nombreActividadSeleccionada}</h2>
+                  <p className="mt-1 text-sm text-neutral-600">{resumenActividad}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <span className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-bold tabular-nums text-neutral-900">
+                    <Users size={15} className="text-[#7a132b]" aria-hidden="true" />
+                    Ingresados: {totalIngresados} / {totalEmitidos} ({porcentajeIngreso}%)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={alternarSonido}
+                    aria-pressed={sonidoActivo}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+                  >
+                    {sonidoActivo ? <Volume2 size={15} className="text-emerald-700" aria-hidden="true" /> : <VolumeX size={15} className="text-neutral-500" aria-hidden="true" />}
+                    {sonidoActivo ? 'Sonido activado' : 'Sin sonido'}
+                  </button>
+                </div>
               </section>
 
               {!estadoActividad.disponible && <p role="status" className="mb-4 rounded-xl border border-neutral-200 bg-white p-3 text-sm"><strong>{estadoActividad.etiqueta}.</strong> {estadoActividad.detalle}</p>}

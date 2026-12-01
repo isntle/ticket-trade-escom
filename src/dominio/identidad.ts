@@ -24,8 +24,13 @@ export function validarDominioIdentidad(
     dominio === (afiliacion === "alumno" ? "alumno.ipn.mx" : "ipn.mx")
   );
 }
-export const boletaIdentidadValida = (boleta: string) =>
-  /^(\d{10}|(?:PE|PP)\d{8})$/.test(boleta.trim().toUpperCase());
+export const boletaIdentidadValida = (boleta: string) => {
+  const normalizada = boleta.trim().toUpperCase();
+  if (!/^(?:(?:19|20)\d{8}|(?:PE|PP)\d{8})$/.test(normalizada)) return false;
+  if (/^(\d)\1{9}$/.test(normalizada)) return false;
+  if (/^(?:PE|PP)(\d)\1{7}$/.test(normalizada)) return false;
+  return true;
+};
 export function siguienteFalloIdentidad(cuenta: Usuario, ahora = Date.now()) {
   const fallosLogin = [
     ...(cuenta.fallosLogin || []).filter((t) => ahora - t < 15 * MINUTO),

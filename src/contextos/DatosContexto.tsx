@@ -254,7 +254,8 @@ export interface ContextoDatosTipo {
     escaneadoPor: string,
     idFechaEventoObjetivo?: string,
     operador?: Usuario,
-    idEventoObjetivo?: string
+    idEventoObjetivo?: string,
+    capturaManual?: boolean
   ) => {
     exito: boolean;
     resultado: RegistroEscaneo['resultado'];

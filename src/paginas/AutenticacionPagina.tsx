@@ -2,7 +2,9 @@ import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 import {transporteApi} from "../servicios/http";
 import {apiActiva} from '../servicios/modoDatos';
-import { verificacionIdentidadVigente, validarDominioIdentidad } from "../dominio/identidad";
+import { verificacionIdentidadVigente, validarDominioIdentidad, boletaIdentidadValida } from "../dominio/identidad";
+import { evaluarRequisitosContrasena } from "../utilidades/validaciones";
+import { RequisitosContrasena } from "../componentes/ui/RequisitosContrasena";
 import { destinoInternoSeguro, destinoTrasLogin } from "../dominio/navegacion";
 import { volverA } from "../dominio/navegacion";
 import React, { useEffect, useState } from "react";
@@ -15,6 +17,7 @@ import type { TipoAfiliacion } from "../tipos";
 import {
   BadgeCheck,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -22,6 +25,7 @@ import {
   LogIn,
   ShieldCheck,
   UserPlus,
+  XCircle,
 } from "lucide-react";
 
 const campo =
@@ -111,8 +115,33 @@ export function AutenticacionPagina({
     }
 
     const c = correo.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c)) {
+      return setMensaje("Ingresa un correo electrónico válido (ejemplo: usuario@dominio.com).");
+    }
     if (!validarDominioIdentidad(c, afiliacion)) {
-      return setMensaje(categoria === "externo" ? "Ingresa un correo electrónico válido." : categoria === "alumno" ? "Usa tu correo @alumno.ipn.mx. No modificaremos la dirección que captures." : "Usa tu correo @ipn.mx.");
+      return setMensaje(
+        categoria === "alumno"
+          ? "Para estudiantes, el correo debe terminar exactamente en @alumno.ipn.mx."
+          : "Para empleados del IPN, el correo debe terminar exactamente en @ipn.mx.",
+      );
+    }
+    if (categoria === "alumno" && !boletaIdentidadValida(identificador)) {
+      return setMensaje(
+        "La boleta debe tener 10 dígitos empezando con el año de ingreso (ej. 2024630123) o prefijo PE/PP seguido de 8 dígitos.",
+      );
+    }
+    if (
+      categoria === "trabajador" &&
+      apiActiva &&
+      !/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/i.test(identificador.trim())
+    ) {
+      return setMensaje(
+        "Captura un RFC válido de 12 o 13 caracteres (ejemplo: ABCD900101XYZ).",
+      );
+    }
+    const evalPass = evaluarRequisitosContrasena(password);
+    if (!evalPass.valida) {
+      return setMensaje(evalPass.mensajeFaltantes);
     }
     const nombreCompleto = [nombre, apellidoPaterno, apellidoMaterno].map(p=>p.trim()).filter(Boolean).join(" ");
     const correoParaRegistro = c;
@@ -221,7 +250,24 @@ export function AutenticacionPagina({
         </p>
       </header>
 
-      {mensaje && <AvisoResultado titulo="Aviso de tu cuenta" mensaje={mensaje} tipo="informacion" alCerrar={() => setMensaje('')}/>}
+      {mensaje && (
+        <AvisoResultado
+          titulo={
+            /actualizad|cread|enviad|válido|confirmad|inicia sesión/i.test(mensaje)
+              ? "Aviso de tu cuenta"
+              : "Revisa los datos"
+          }
+          mensaje={mensaje}
+          tipo={
+            /actualizad|cread|enviad|válido|confirmad/i.test(mensaje)
+              ? "exito"
+              : /inicia sesión/i.test(mensaje)
+                ? "informacion"
+                : "error"
+          }
+          alCerrar={() => setMensaje("")}
+        />
+      )}
 
       {view === "login" && (
         <>
@@ -413,12 +459,38 @@ export function AutenticacionPagina({
                 onChange={(e) => setCorreo(e.target.value)}
               />
             </label>
-            {categoria !== "externo" && (
-              <p className="mt-1 text-xs text-neutral-500">
-                Usa tu correo con formato institucional{" "}
-                <span className="font-semibold text-neutral-700">{categoria === "alumno" ? "@alumno.ipn.mx" : "@ipn.mx"}</span>
-              </p>
-            )}
+            {(() => {
+              const limpio = correo.trim().toLowerCase();
+              const dominioEsperado = categoria === "alumno" ? "@alumno.ipn.mx" : "@ipn.mx";
+              if (!limpio) {
+                return categoria !== "externo" ? (
+                  <p className="mt-1.5 text-xs text-neutral-500">
+                    Debe terminar exactamente en{" "}
+                    <span className="font-semibold text-neutral-700">{dominioEsperado}</span>
+                  </p>
+                ) : null;
+              }
+              const formatoValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(limpio);
+              const dominioValido = validarDominioIdentidad(limpio, afiliacion);
+              if (formatoValido && dominioValido) {
+                return (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{categoria === "externo" ? "Formato de correo válido" : `Correo institucional ${dominioEsperado} válido`}</span>
+                  </p>
+                );
+              }
+              return (
+                <p role="status" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                  <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {!formatoValido
+                      ? "Ingresa una dirección de correo completa (ejemplo: usuario@dominio.com)."
+                      : `Para este perfil, el correo debe terminar exactamente en ${dominioEsperado}.`}
+                  </span>
+                </p>
+              );
+            })()}
           </div>
 
           {/* Boleta para estudiante */}
@@ -429,89 +501,125 @@ export function AutenticacionPagina({
                 <input
                   required
                   type="text"
+                  maxLength={10}
                   className={campo}
-                  placeholder="boleta de 10 dígitos"
+                  placeholder="Ej. 2024630123 o PE12345678"
                   value={identificador}
                   onChange={(e) =>
                     setIdentificador(e.target.value.toUpperCase())
                   }
                 />
               </label>
-              <p className="mt-1 text-xs text-neutral-500">
-                Diez dígitos o prefijo PE/PP seguido de ocho dígitos.
-              </p>
+              {!identificador.trim() ? (
+                <p className="mt-1.5 text-xs text-neutral-500">
+                  10 dígitos iniciando con el año de ingreso (ej. 2024630123) o prefijo PE/PP + 8 dígitos.
+                </p>
+              ) : boletaIdentidadValida(identificador) ? (
+                <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Formato de boleta IPN válido</span>
+                </p>
+              ) : (
+                <p role="status" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                  <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Usa 10 dígitos empezando por el año (19xx o 20xx) o PE/PP seguido de 8 dígitos.</span>
+                </p>
+              )}
             </div>
           )}
 
-          {/* Número de empleado para trabajador del IPN */}
+          {/* RFC / Número de empleado para trabajador del IPN */}
           {categoria === "trabajador" && (
             <div>
               <label className="block text-sm font-semibold text-neutral-800">
-                Número de empleado
+                {apiActiva ? "RFC" : "Número de empleado"}
                 <input
                   required
                   type="text"
+                  maxLength={15}
+                  placeholder={apiActiva ? "Ej. ABCD900101XYZ" : "Ej. EMP-98214"}
                   className={campo}
-                  
                   value={identificador}
                   onChange={(e) =>
                     setIdentificador(e.target.value.toUpperCase())
                   }
                 />
               </label>
-              <p className="mt-1 text-xs text-neutral-500">
-                Número de empleado registrado en el IPN.
-              </p>
+              {apiActiva ? (
+                !identificador.trim() ? (
+                  <p className="mt-1.5 text-xs text-neutral-500">
+                    RFC de 12 o 13 caracteres (letras, fecha YYMMDD y homoclave).
+                  </p>
+                ) : /^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/i.test(identificador.trim()) ? (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Formato de RFC válido</span>
+                  </p>
+                ) : (
+                  <p role="status" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>El RFC debe tener 12 o 13 caracteres (ejemplo: ABCD900101XYZ).</span>
+                  </p>
+                )
+              ) : (
+                <p className="mt-1.5 text-xs text-neutral-500">
+                  Número de empleado registrado en el IPN.
+                </p>
+              )}
             </div>
           )}
 
           {/* Contraseña y confirmación */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-sm font-semibold text-neutral-800">
-                Contraseña
-                <div className="relative">
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm font-semibold text-neutral-800">
+                  Contraseña
+                  <div className="relative">
+                    <input
+                      required
+                      type={mostrar ? "text" : "password"}
+                      autoComplete="new-password"
+                      className={campo + " pr-10"}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMostrar(!mostrar)}
+                      className="absolute right-3.5 top-5 text-neutral-400 transition hover:text-neutral-700"
+                      aria-label={
+                        mostrar ? "Ocultar contraseña" : "Mostrar contraseña"
+                      }
+                    >
+                      {mostrar ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </label>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-neutral-800">
+                  Confirmar contraseña
                   <input
                     required
                     type={mostrar ? "text" : "password"}
                     autoComplete="new-password"
-                    className={campo + " pr-10"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    className={campo}
+                    value={confirmacion}
+                    onChange={(e) => setConfirmacion(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setMostrar(!mostrar)}
-                    className="absolute right-3.5 top-5 text-neutral-400 transition hover:text-neutral-700"
-                    aria-label={
-                      mostrar ? "Ocultar contraseña" : "Mostrar contraseña"
-                    }
-                  >
-                    {mostrar ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </label>
-              <p className="mt-1 text-xs text-neutral-500">
-                Mínimo ocho caracteres, con mayúscula, minúscula y número.
-              </p>
+                </label>
+              </div>
             </div>
-            <div>
-              <label className="block text-sm font-semibold text-neutral-800">
-                Confirmar contraseña
-                <input
-                  required
-                  type={mostrar ? "text" : "password"}
-                  autoComplete="new-password"
-                  className={campo}
-                  value={confirmacion}
-                  onChange={(e) => setConfirmacion(e.target.value)}
-                />
-              </label>
-            </div>
+            <RequisitosContrasena
+              password={password}
+              confirmacion={confirmacion}
+              mostrarCoincidencia
+            />
           </div>
 
           {/* Espacio para el Aviso de Privacidad */}
@@ -549,10 +657,6 @@ export function AutenticacionPagina({
                   administración de perfil de usuario, emisión de boletos
                   digitales con código QR, control de aforo y comunicación de
                   avisos o incidencias de los eventos organizados.
-                </p>
-                <p>
-                  
-                  
                 </p>
                 <p>
                   <strong>Transferencias:</strong> La información sobre los servicios de almacenamiento y envío deberá corresponder al aviso institucional aprobado antes de su puesta en producción.
@@ -680,6 +784,11 @@ export function AutenticacionPagina({
                         onChange={(e) => setConfirmacion(e.target.value)}
                       />
                     </label>
+                    <RequisitosContrasena
+                      password={password}
+                      confirmacion={confirmacion}
+                      mostrarCoincidencia
+                    />
                   </>
                 )}
                 <button className={boton}>

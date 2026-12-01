@@ -387,7 +387,7 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
     // 4. Modo Editor de Arreglos (Organizador y Subdirección)
     const estaOcupadoEnEditor = idsAsientosReservados.includes(lugar.id);
     let estiloEditor =
-      'bg-white border-neutral-300 text-neutral-700 hover:border-neutral-500 hover:shadow-2xs cursor-pointer';
+      'bg-emerald-50 border-emerald-400 text-emerald-900 font-semibold hover:bg-emerald-100 hover:border-emerald-500 hover:shadow-2xs cursor-pointer';
     let textoAyuda = `${lugar.etiqueta} — Asistente General`;
 
     if (estaOcupadoEnEditor) {
@@ -434,6 +434,9 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
         )}
 
         {/* Punto distintivo de rol */}
+        {lugar.categoria === 'asistente' && !lugar.estaBloqueado && !estaOcupadoEnEditor && (
+          <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-white" />
+        )}
         {lugar.categoria === 'vip' && !lugar.estaBloqueado && !estaOcupadoEnEditor && (
           <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500 border border-white" />
         )}
@@ -971,8 +974,8 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
         {modo === 'editor' && (
           <>
             <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded border border-neutral-300 bg-white" />
-              <span>{ocultarOrganizador ? 'Asistente (Libre)' : 'Lugar / Estación Libre'}</span>
+              <span className="w-3 h-3 rounded border border-emerald-400 bg-emerald-50" />
+              <span className="font-semibold text-emerald-900">{ocultarOrganizador ? 'Asistente (Libre)' : 'Asistente / Estación Libre'}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded border border-amber-400 bg-amber-100" />

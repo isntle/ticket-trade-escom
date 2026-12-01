@@ -269,7 +269,7 @@ export function DistribucionActividadRemota({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm font-medium text-neutral-700">{recinto?.nombre} · Aforo de la actividad {distribucion.aforo}</p>
             <div className="flex flex-wrap gap-2 text-xs font-semibold">
-              <span className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-neutral-700">Asistente: {conteos.asistente}</span>
+              <span className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-emerald-900">Asistente: {conteos.asistente}</span>
               <span className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-amber-900">VIP: {conteos.vip}</span>
               <span className="rounded-md border border-purple-300 bg-purple-50 px-2.5 py-1 text-purple-900">Staff: {conteos.staff}</span>
               <span className="rounded-md border border-neutral-300 bg-neutral-100 px-2.5 py-1 text-neutral-700">Bloqueado: {conteos.bloqueado}</span>

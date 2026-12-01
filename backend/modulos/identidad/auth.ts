@@ -1,5 +1,7 @@
 import { consultarRestriccion } from "./restricciones.js";
 import { crearToken } from "./tokens.js";
+import { boletaIdentidadValida } from "../../../src/dominio/identidad.js";
+import { evaluarRequisitosContrasena } from "../../../src/utilidades/validaciones.js";
 // Validación de dominio recuperada del registro de Regina; comparación exacta.
 const validarDominioIdentidad = (correo: string, afiliacion: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) &&
@@ -44,11 +46,15 @@ export async function proyectarUsuario(id: string, incluirPeticiones = false) {
   const expediente = await pool.query(
     `SELECT s.id_solicitud_verificacion::text id,s.motivo_solicitud,s.motivo_resolucion,es.nombre estado,
     s.enviada_en,s.resuelta_en,concat_ws(' ',rc.nombres,rc.primer_apellido) resolutora,
-    d.numero_empleado,x.nombre_entidad,x.cargo_o_relacion FROM ticket_trade."SolicitudVerificacion" s
+    d.numero_empleado,x.nombre_entidad,x.cargo_o_relacion,
+    v.retirada_en,v.motivo_retiro,concat_ws(' ',vr.nombres,vr.primer_apellido) revocadora
+    FROM ticket_trade."SolicitudVerificacion" s
     JOIN ticket_trade."EstadoSolicitudVerificacion" es USING(id_estado_solicitud_verificacion)
     LEFT JOIN ticket_trade."Cuenta" rc ON rc.id_cuenta=s.id_cuenta_resolutora
     LEFT JOIN ticket_trade."DatosVerificacionEmpleado" d USING(id_solicitud_verificacion)
     LEFT JOIN ticket_trade."DatosVerificacionExterno" x USING(id_solicitud_verificacion)
+    LEFT JOIN ticket_trade."Verificacion" v ON v.id_solicitud_verificacion_aprobada=s.id_solicitud_verificacion
+    LEFT JOIN ticket_trade."Cuenta" vr ON vr.id_cuenta=v.id_cuenta_retiro
     WHERE s.id_cuenta=$1 ORDER BY s.id_solicitud_verificacion DESC`,
     [id],
   );
@@ -104,27 +110,48 @@ export async function proyectarUsuario(id: string, incluirPeticiones = false) {
         ? "en_revision"
         : esCorreccion
           ? "requiere_correccion"
-          : ex?.estado === "Rechazada"
-            ? "rechazado"
-            : "sin_enviar",
+          : ex?.retirada_en
+            ? "revocado"
+            : ex?.estado === "Rechazada"
+              ? "rechazado"
+              : "sin_enviar",
     idSolicitudVerificacion: ex?.id,
     versionIdentidad: solicitudes.length,
-    historialExpediente: solicitudes.map((s) => ({
-      estado: s.estado === "Pendiente de revisión"
-        ? "en_revision"
-        : s.motivo_resolucion?.startsWith("[CORRECCION] ")
-          ? "requiere_correccion"
-          : s.estado === "Aprobada"
-            ? "aprobado"
-            : "rechazado",
-      motivo: s.motivo_resolucion?.replace(/^\[CORRECCION\] /, "") || s.motivo_solicitud,
-      responsable: s.resolutora || "",
-      fecha: new Date(s.enviada_en).toISOString(),
-      documentos: archivosHistoricos.filter(d=>d.solicitud===s.id).map(d=>d.nombre),
-      archivos: archivosHistoricos.filter(d=>d.solicitud===s.id).map(proyectarDocumento),
-      envio: true,
-    })),
-    motivoExpediente: ex?.motivo_resolucion?.replace(/^\[CORRECCION\] /, ""),
+    historialExpediente: solicitudes.flatMap((s) => {
+      const base = {
+        estado: s.estado === "Pendiente de revisión"
+          ? "en_revision"
+          : s.motivo_resolucion?.startsWith("[CORRECCION] ")
+            ? "requiere_correccion"
+            : s.estado === "Aprobada"
+              ? "aprobado"
+              : "rechazado",
+        motivo: s.motivo_resolucion?.replace(/^\[CORRECCION\] /, "") || s.motivo_solicitud,
+        responsable: s.resolutora || "",
+        fecha: new Date(s.enviada_en).toISOString(),
+        documentos: archivosHistoricos.filter(d=>d.solicitud===s.id).map(d=>d.nombre),
+        archivos: archivosHistoricos.filter(d=>d.solicitud===s.id).map(proyectarDocumento),
+        envio: true,
+      };
+      if (s.retirada_en) {
+        return [
+          {
+            estado: "revocado",
+            motivo: s.motivo_retiro || "Verificación revocada por Administración.",
+            responsable: s.revocadora || "Administración",
+            fecha: new Date(s.retirada_en).toISOString(),
+            documentos: [],
+            archivos: [],
+            envio: false,
+          },
+          base,
+        ];
+      }
+      return [base];
+    }),
+    motivoExpediente: ex?.retirada_en
+      ? ex.motivo_retiro
+      : ex?.motivo_resolucion?.replace(/^\[CORRECCION\] /, ""),
     motivoSolicitudVerificacion: ex?.motivo_solicitud,
     numeroEmpleado: perfil.numero_empleado || ex?.numero_empleado,
     nombreOrganizacion: perfil.nombre_entidad || ex?.nombre_entidad,
@@ -154,13 +181,55 @@ export async function proyectarUsuario(id: string, incluirPeticiones = false) {
     puedeAutoaprobar: false,
   };
 }
+const SESION_INACTIVIDAD_MIN = 60;
+const SESION_ABSOLUTA_HORAS = 12;
+const LOGIN_MAX_FALLOS = 5;
+const LOGIN_VENTANA_MIN = 15;
+const LOGIN_BLOQUEO_MIN = 15;
+
+const SQL_INFRA_INTENTO_LOGIN = `
+CREATE SCHEMA IF NOT EXISTS infra;
+CREATE TABLE IF NOT EXISTS infra.intento_login (
+  correo_hash text PRIMARY KEY,
+  fallos integer NOT NULL DEFAULT 0,
+  ventana_inicio timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  bloqueado_hasta timestamptz
+);
+`;
+
+async function ejecutarConTablaIntentos<T>(operacion: () => Promise<T>): Promise<T> {
+  try {
+    return await operacion();
+  } catch (e: any) {
+    if (e?.code === "42P01" || e?.code === "3F000") {
+      await pool.query(SQL_INFRA_INTENTO_LOGIN);
+      return await operacion();
+    }
+    throw e;
+  }
+}
+
 export async function usuarioSesion(token: unknown) {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const hash = huella(token);
   const { rows } = await pool.query(
-    "SELECT id_cuenta::text AS id FROM infra.sesion_http WHERE token_hash=$1 AND vence_en>CURRENT_TIMESTAMP",
-    [huella(token)],
+    `SELECT id_cuenta::text AS id,
+            (vence_en < LEAST(creada_en + interval '${SESION_ABSOLUTA_HORAS} hours', CURRENT_TIMESTAMP + interval '55 minutes')) AS renovar
+       FROM infra.sesion_http
+      WHERE token_hash=$1
+        AND vence_en > CURRENT_TIMESTAMP
+        AND creada_en + interval '${SESION_ABSOLUTA_HORAS} hours' > CURRENT_TIMESTAMP`,
+    [hash],
   );
   if (!rows[0]) return null;
+  if (rows[0].renovar) {
+    await pool.query(
+      `UPDATE infra.sesion_http
+          SET vence_en = LEAST(creada_en + interval '${SESION_ABSOLUTA_HORAS} hours', CURRENT_TIMESTAMP + interval '${SESION_INACTIVIDAD_MIN} minutes')
+        WHERE token_hash=$1`,
+      [hash],
+    ).catch(() => {});
+  }
   const u = await proyectarUsuario(rows[0].id);
   return u?.estaActivo ? u : null;
 }
@@ -224,6 +293,30 @@ routerAuth.post("/login", origenSeguro, async (req, res, next) => {
     return;
   }
   try {
+    const correoNormalizado = correo.trim().toLowerCase();
+    const correoHash = huella(correoNormalizado);
+    const bloqueoActual = await ejecutarConTablaIntentos(() =>
+      pool.query(
+        `SELECT bloqueado_hasta
+           FROM infra.intento_login
+          WHERE correo_hash=$1 AND bloqueado_hasta > CURRENT_TIMESTAMP`,
+        [correoHash],
+      ),
+    );
+    if (bloqueoActual.rows[0]) {
+      const minutos = Math.max(
+        1,
+        Math.ceil((new Date(bloqueoActual.rows[0].bloqueado_hasta).getTime() - Date.now()) / 60000),
+      );
+      res.status(429).json({
+        error: {
+          codigo: "CUENTA_BLOQUEADA_TEMPORAL",
+          mensaje: `Demasiados intentos fallidos para esta cuenta. Intenta nuevamente en ${minutos} ${minutos === 1 ? "minuto" : "minutos"}.`,
+        },
+      });
+      return;
+    }
+
     const { rows } = await pool.query(
       'SELECT id_cuenta::text AS id,contrasena_hash FROM ticket_trade."Cuenta" WHERE lower(correo)=lower($1)',
       [correo.trim()],
@@ -232,6 +325,43 @@ routerAuth.post("/login", origenSeguro, async (req, res, next) => {
       !rows[0] ||
       !(await verificarContrasena(password, rows[0].contrasena_hash))
     ) {
+      const registroFallo = await ejecutarConTablaIntentos(() =>
+        pool.query(
+          `INSERT INTO infra.intento_login(correo_hash, fallos, ventana_inicio, bloqueado_hasta)
+           VALUES($1, 1, CURRENT_TIMESTAMP, NULL)
+           ON CONFLICT (correo_hash) DO UPDATE SET
+             fallos = CASE
+               WHEN infra.intento_login.ventana_inicio < CURRENT_TIMESTAMP - interval '${LOGIN_VENTANA_MIN} minutes'
+                 THEN 1
+               ELSE infra.intento_login.fallos + 1
+             END,
+             ventana_inicio = CASE
+               WHEN infra.intento_login.ventana_inicio < CURRENT_TIMESTAMP - interval '${LOGIN_VENTANA_MIN} minutes'
+                 THEN CURRENT_TIMESTAMP
+               ELSE infra.intento_login.ventana_inicio
+             END,
+             bloqueado_hasta = CASE
+               WHEN (CASE
+                 WHEN infra.intento_login.ventana_inicio < CURRENT_TIMESTAMP - interval '${LOGIN_VENTANA_MIN} minutes'
+                   THEN 1
+                 ELSE infra.intento_login.fallos + 1
+               END) >= ${LOGIN_MAX_FALLOS}
+                 THEN CURRENT_TIMESTAMP + interval '${LOGIN_BLOQUEO_MIN} minutes'
+               ELSE NULL
+             END
+           RETURNING fallos, bloqueado_hasta`,
+          [correoHash],
+        ),
+      );
+      if (registroFallo.rows[0]?.bloqueado_hasta) {
+        res.status(429).json({
+          error: {
+            codigo: "CUENTA_BLOQUEADA_TEMPORAL",
+            mensaje: `Se alcanzó el límite de ${LOGIN_MAX_FALLOS} intentos fallidos. Intenta nuevamente en ${LOGIN_BLOQUEO_MIN} minutos.`,
+          },
+        });
+        return;
+      }
       res.status(401).json({
         error: {
           codigo: "CREDENCIALES_INVALIDAS",
@@ -250,6 +380,9 @@ routerAuth.post("/login", origenSeguro, async (req, res, next) => {
       });
       return;
     }
+    await ejecutarConTablaIntentos(() =>
+      pool.query("DELETE FROM infra.intento_login WHERE correo_hash=$1", [correoHash]),
+    );
     const token = crypto.randomBytes(32).toString("hex");
     await conTransaccion(async (c) => {
       if (typeof tokenPeticion(req) === "string")
@@ -257,13 +390,13 @@ routerAuth.post("/login", origenSeguro, async (req, res, next) => {
           huella(tokenPeticion(req)),
         ]);
       await c.query(
-        "INSERT INTO infra.sesion_http(token_hash,id_cuenta,vence_en) VALUES($1,$2,CURRENT_TIMESTAMP+interval '7 days')",
+        `INSERT INTO infra.sesion_http(token_hash,id_cuenta,vence_en) VALUES($1,$2,CURRENT_TIMESTAMP+interval '${SESION_INACTIVIDAD_MIN} minutes')`,
         [huella(token), usuario.id],
       );
     });
     res.cookie(nombreCookieSesion(), token, {
       ...cookies,
-      maxAge: 7 * 86400000,
+      maxAge: SESION_ABSOLUTA_HORAS * 3600000,
     });
     res.json({ datos: { usuario } });
   } catch (e) {
@@ -294,36 +427,57 @@ routerAuth.post("/registro", origenSeguro, async (req, res, next) => {
       : b.rol === "Empleado del IPN"
         ? "profesor"
         : "externo";
+  const rechazar = (codigo: string, mensaje: string) => {
+    res.status(422).json({ error: { codigo, mensaje } });
+  };
   if (
-    !["nombres", "primerApellido", "correo", "password", "rol"].every(
-      (k) => typeof b[k] === "string" && b[k].trim(),
-    ) ||
-    !roles.includes(b.rol) ||
-    b.password.length < 8 ||
-    !/[A-Z]/.test(b.password) ||
-    !/[a-z]/.test(b.password) ||
-    !/[0-9]/.test(b.password) ||
-    !validarDominioIdentidad(b.correo.trim().toLowerCase(), afiliacion) ||
-    b.password.length > 1024 ||
-    b.correo.length > 320
+    typeof b.nombres !== "string" ||
+    !b.nombres.trim() ||
+    typeof b.primerApellido !== "string" ||
+    !b.primerApellido.trim()
   ) {
-    res.status(422).json({
-      error: {
-        codigo: "DATOS_INVALIDOS",
-        mensaje:
-          "Revisa los campos, el dominio del correo y usa al menos 8 caracteres con mayúscula, minúscula y número.",
-      },
-    });
+    rechazar("DATOS_INVALIDOS", "Ingresa tu nombre y primer apellido.");
+    return;
+  }
+  if (typeof b.rol !== "string" || !roles.includes(b.rol)) {
+    rechazar("DATOS_INVALIDOS", "Selecciona un perfil válido (Estudiante, Empleado del IPN o Externo).");
+    return;
+  }
+  if (typeof b.correo !== "string" || !b.correo.trim() || b.correo.length > 320) {
+    rechazar("CORREO_INVALIDO", "Ingresa un correo electrónico válido.");
+    return;
+  }
+  const correoLimpio = b.correo.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoLimpio)) {
+    rechazar("CORREO_INVALIDO", "El formato del correo electrónico no es válido (ejemplo: usuario@dominio.com).");
+    return;
+  }
+  if (!validarDominioIdentidad(correoLimpio, afiliacion)) {
+    rechazar(
+      "DOMINIO_CORREO_INVALIDO",
+      b.rol === "Estudiante"
+        ? "Para estudiantes, el correo debe terminar exactamente en @alumno.ipn.mx."
+        : "Para empleados del IPN, el correo debe terminar exactamente en @ipn.mx.",
+    );
+    return;
+  }
+  if (typeof b.password !== "string" || !b.password || b.password.length > 1024) {
+    rechazar("CONTRASENA_INVALIDA", "Captura una contraseña válida.");
+    return;
+  }
+  const evalPass = evaluarRequisitosContrasena(b.password);
+  if (!evalPass.valida) {
+    rechazar("CONTRASENA_INVALIDA", evalPass.mensajeFaltantes);
     return;
   }
   if (
     b.rol === "Estudiante" &&
-    (typeof b.boleta !== "string" ||
-      !/^([0-9]{10}|(PE|PP)[0-9]{8})$/i.test(b.boleta))
+    (typeof b.boleta !== "string" || !boletaIdentidadValida(b.boleta))
   ) {
-    res.status(422).json({
-      error: { codigo: "BOLETA_INVALIDA", mensaje: "Revisa la boleta." },
-    });
+    rechazar(
+      "BOLETA_INVALIDA",
+      "La boleta debe tener 10 dígitos empezando con el año de ingreso (ej. 2024630123) o prefijo PE/PP seguido de 8 dígitos.",
+    );
     return;
   }
   if (
@@ -331,9 +485,10 @@ routerAuth.post("/registro", origenSeguro, async (req, res, next) => {
     (typeof b.rfc !== "string" ||
       !/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/i.test(b.rfc.trim()))
   ) {
-    res
-      .status(422)
-      .json({ error: { codigo: "RFC_REQUERIDO", mensaje: "Captura el RFC." } });
+    rechazar(
+      "RFC_REQUERIDO",
+      "Captura un RFC válido de 12 o 13 caracteres (ejemplo: ABCD900101XYZ).",
+    );
     return;
   }
   try {

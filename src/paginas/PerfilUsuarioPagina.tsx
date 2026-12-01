@@ -1,5 +1,6 @@
 import { useNotificaciones } from "../contextos/NotificacionesContexto";
 import {InvitacionesStaff} from '../componentes/usuarios/InvitacionesStaff';
+import { RequisitosContrasena } from "../componentes/ui/RequisitosContrasena";
 import {estadoExpedienteLegible} from '../utilidades/estadoExpediente';
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { apiActiva } from '../servicios/modoDatos';
@@ -357,6 +358,11 @@ export function PerfilUsuarioPagina({
               onChange={(e) => setRepetida(e.target.value)}
             />
           </label>
+          <RequisitosContrasena
+            password={nueva}
+            confirmacion={repetida}
+            mostrarCoincidencia
+          />
           <p className="text-sm">
             Al guardar se invalidarán las sesiones anteriores y deberás iniciar
             sesión nuevamente.

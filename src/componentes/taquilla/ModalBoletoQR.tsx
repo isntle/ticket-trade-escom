@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { CalendarPlus, Maximize2, X } from "lucide-react";
 import { useAutenticacion } from "../../contextos/AutenticacionContexto";
 import { apiActiva } from "../../servicios/modoDatos";
 import { cabecerasModo } from "../../servicios/http";
 import { QRCodeSVG } from "qrcode.react";
 import { VentanaModal } from "../ui/VentanaModal";
+import { descargarCalendarioIcs, extraerHorarioRango } from "../../utilidades/calendarioIcs";
 import type { BoletoDigital } from "../../tipos";
 
 interface PropiedadesModalBoletoQR {
@@ -19,8 +21,40 @@ export const ModalBoletoQR: React.FC<PropiedadesModalBoletoQR> = ({
   alCerrar,
 }) => {
   const [ocupado, setOcupado] = useState(false),
-    [aviso, setAviso] = useState("");
+    [aviso, setAviso] = useState(""),
+    [modoPuerta, setModoPuerta] = useState(false);
   const { usuarioActual } = useAutenticacion();
+
+  useEffect(() => {
+    if (!boleto) setModoPuerta(false);
+  }, [boleto]);
+
+  useEffect(() => {
+    if (!modoPuerta) return;
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    let cancelado = false;
+    const wl = (navigator as Navigator & {
+      wakeLock?: { request: (tipo: string) => Promise<{ release?: () => Promise<void> }> };
+    }).wakeLock;
+    if (wl?.request) {
+      wl.request("screen")
+        .then((s) => {
+          if (cancelado) void s.release?.();
+          else sentinel = s;
+        })
+        .catch(() => {});
+    }
+    const alTecla = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setModoPuerta(false);
+    };
+    window.addEventListener("keydown", alTecla);
+    return () => {
+      cancelado = true;
+      window.removeEventListener("keydown", alTecla);
+      void sentinel?.release?.().catch(() => {});
+    };
+  }, [modoPuerta]);
+
   if (!boleto) return null;
   const idPase = (boleto as BoletoDigital & { idPase?: string }).idPase;
   const propio = usuarioActual?.id === boleto.idUsuario;
@@ -49,6 +83,81 @@ export const ModalBoletoQR: React.FC<PropiedadesModalBoletoQR> = ({
   const vigente = actividades.some((a) =>
     "entradaPendiente" in a ? a.entradaPendiente : a.estado === "valido",
   );
+  const eventosCalendario = actividades
+    .filter((a) => ("entradaPendiente" in a ? a.entradaPendiente : a.estado === "valido"))
+    .flatMap((a) => {
+      const rango = extraerHorarioRango(a.horaEvento);
+      if (!rango) return [];
+      return [{
+        uid: `boleto-${a.id}`,
+        titulo: a.tituloEvento,
+        actividad: a.nombreDia,
+        fecha: a.fechaEvento,
+        horaInicio: rango.inicio,
+        horaFin: rango.fin,
+        ubicacion: `${a.nombreRecinto} · ${a.etiquetaAsiento || "Acceso general"}`,
+        descripcion: `Titular: ${a.nombreUsuario} · Código manual: ${a.codigoQr}`,
+      }];
+    });
+
+  if (modoPuerta && vigente) {
+    const proxima = actividades.find((a) =>
+      "entradaPendiente" in a ? a.entradaPendiente : a.estado === "valido",
+    ) || actividades[0];
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Modo puerta · Pase QR ampliado"
+        className="fixed inset-0 z-[70] flex flex-col items-center justify-between bg-white p-6 text-neutral-950 overflow-y-auto"
+      >
+        <div className="flex w-full max-w-md items-center justify-between border-b border-neutral-200 pb-3">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-[#7a132b]">
+            Ticket Trade · Modo puerta
+          </span>
+          <button
+            type="button"
+            onClick={() => setModoPuerta(false)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 px-3 py-2 text-xs font-bold text-neutral-800 hover:bg-neutral-100 cursor-pointer"
+          >
+            <X size={15} aria-hidden="true" />
+            Salir
+          </button>
+        </div>
+        <div className="my-auto flex w-full max-w-md flex-col items-center py-6 text-center">
+          <h2 className="text-2xl font-extrabold leading-tight text-neutral-950">
+            {boleto.tituloEvento}
+          </h2>
+          <p className="mt-1 text-sm font-semibold text-neutral-700">
+            {boleto.nombreUsuario}
+          </p>
+          {proxima && (
+            <p className="mt-1 text-xs text-neutral-600">
+              {proxima.nombreDia || "Actividad"} · {proxima.fechaEvento} · {proxima.horaEvento}
+              <br />
+              {proxima.nombreRecinto} · {proxima.etiquetaAsiento || "Acceso general"}
+            </p>
+          )}
+          <div className="mt-6 rounded-3xl border-2 border-neutral-900 bg-white p-5 shadow-sm">
+            <QRCodeSVG
+              value={boleto.codigoQr}
+              size={268}
+              level="M"
+              includeMargin
+              title="Código QR ampliado para escaneo en puerta"
+            />
+          </div>
+          <p className="mt-4 break-all font-mono text-xs font-bold tracking-wide text-[#7a132b]">
+            {boleto.codigoQr}
+          </p>
+        </div>
+        <p className="text-center text-xs text-neutral-500">
+          Muestra esta pantalla al personal de acceso · Pantalla activa mientras esté abierta
+        </p>
+      </div>
+    );
+  }
+
   return (
     <VentanaModal estaAbierto alCerrar={alCerrar} titulo={vigente ? "Boleto del evento" : "Actividades del boleto"}>
       <div className="space-y-5">
@@ -117,17 +226,43 @@ export const ModalBoletoQR: React.FC<PropiedadesModalBoletoQR> = ({
             </li>
           ))}
         </ul>
-        {idPase && propio && apiActiva && (
-          <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3">
+          {vigente && (
+            <button
+              type="button"
+              onClick={() => setModoPuerta(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-neutral-900 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-800 cursor-pointer"
+            >
+              <Maximize2 size={16} aria-hidden="true" />
+              Modo puerta
+            </button>
+          )}
+          {eventosCalendario.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                descargarCalendarioIcs(
+                  `ticket-trade-${boleto.idEvento}.ics`,
+                  eventosCalendario,
+                );
+                setAviso("Archivo de calendario (.ics) descargado.");
+              }}
+              className="inline-flex items-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm font-semibold text-neutral-800 hover:border-[#7a132b] hover:text-[#7a132b] cursor-pointer"
+            >
+              <CalendarPlus size={16} aria-hidden="true" />
+              Agregar al calendario (.ics)
+            </button>
+          )}
+          {idPase && propio && apiActiva && (
             <button
               disabled={ocupado}
-              className="rounded-xl bg-[#7a132b] px-4 py-3 text-white disabled:opacity-50"
+              className="rounded-xl bg-[#7a132b] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 cursor-pointer"
               onClick={() => void descargarPdf()}
             >
-              Descargar PDF
+              {ocupado ? "Descargando…" : "Descargar PDF"}
             </button>
-          </div>
-        )}
+          )}
+        </div>
         {aviso && (
           <p role="status" className="text-sm">
             {aviso}

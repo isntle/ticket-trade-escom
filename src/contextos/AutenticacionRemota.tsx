@@ -9,6 +9,7 @@ import { transporteApi, ErrorApi, esFalloTemporal } from "../servicios/http.js";
 import { modoDemostracionActivo } from "../dominio/demostracion.js";
 import type { Usuario, RolUsuario } from "../tipos/index.js";
 import type { PeriodoIdentidad } from "../dominio/periodosIdentidad.js";
+import { limpiarBoletosOffline } from "../utilidades/cacheBoletosOffline.js";
 
 const api = transporteApi();
 const principal = (u: Usuario): RolUsuario =>
@@ -171,6 +172,7 @@ export function ProveedorAutenticacionRemota({
     cerrarSesion: async () => {
       const r = await operacion("/auth/logout");
       if (r.exito) {
+        limpiarBoletosOffline();
         setUsuario(null);
         setRol("asistente");
       } else setError(r.mensaje);
@@ -242,6 +244,12 @@ export function ProveedorAutenticacionRemota({
       _vigencia?: string,
       idSolicitud?: string,
     ) => {
+      if (decision === "revocado") {
+        return operacion(
+          "/auth/usuarios/" + encodeURIComponent(id) + "/verificacion/revocacion",
+          { motivo },
+        );
+      }
       if (!["aprobado", "rechazado", "requiere_correccion"].includes(decision))
         return noDisponible();
       const u = usuarios.find((u) => u.id === id);

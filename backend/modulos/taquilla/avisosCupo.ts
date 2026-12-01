@@ -6,6 +6,7 @@ import { liberarApartadosVencidos } from "../../bd/apartados.js";
 import { fallo, idEntero, ruta } from "../../comun/http.js";
 import { exigirSesion } from "../identidad/auth.js";
 import { encolarAviso } from "../correos/avisos.js";
+import { comprobarPublicoPermitido } from "./publico.js";
 
 export const routerAvisosCupo = Router();
 
@@ -85,8 +86,9 @@ routerAvisosCupo.post(camino, exigirSesion, ruta(async (req, res) => {
   if (!cuenta.correoConfirmado) fallo("Confirma tu correo para recibir el aviso.",403);
   await conTransaccion(async c => {
     await liberarApartadosVencidos(c);
-    const elegible = await c.query(`SELECT 1 FROM (${actividadesElegibles}) a WHERE a.id_actividad=$1`, [id]);
+    const elegible = await c.query(`SELECT a.id_evento::text evento FROM (${actividadesElegibles}) a WHERE a.id_actividad=$1`, [id]);
     if (!elegible.rowCount) fallo("El aviso no está disponible para esta actividad.",404);
+    await comprobarPublicoPermitido(c, elegible.rows[0].evento, cuenta);
     await c.query(`WITH elegibles AS (${actividadesElegibles})
       INSERT INTO ticket_trade."AvisoDisponibilidad"(id_cuenta,id_actividad,solicitado_en)
       SELECT $2,a.id_actividad,clock_timestamp() FROM elegibles a WHERE a.id_actividad=$1

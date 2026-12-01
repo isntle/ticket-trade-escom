@@ -7,7 +7,8 @@ import { configuracionSmtp, esHostLocalSmtp } from "./configuracion.js";
 import { modoBaseDatos, pool } from "../../bd/pool.js";
 import { cifrar, descifrar, origenCorreo } from "./seguridad.js";
 import { leerBoleto, generarPdfBoleto, generarQrBoleto } from "./boleto.js";
-import { plantillaToken, plantillaBoleto, plantillaAviso } from "./plantillas.js";
+import { plantillaToken, plantillaBoleto, plantillaBoletoEspecial, plantillaAviso } from "./plantillas.js";
+import { generarCalendarioIcs } from "../../../src/utilidades/calendarioIcs.js";
 
 const SMTP_IDLE_TIMEOUT_MS = 25_000;
 const SMTP_MAX_MESSAGES = 50;
@@ -39,12 +40,13 @@ export function esClavePrioritaria(clave: string) {
   return (
     clave.startsWith("reserva:") ||
     clave.startsWith("token:") ||
-    clave.startsWith("reenvio:")
+    clave.startsWith("reenvio:") ||
+    clave.startsWith("especial:")
   );
 }
 
 function etiquetaClave(clave: string) {
-  if (clave.startsWith("reserva:")) return clave;
+  if (clave.startsWith("reserva:") || clave.startsWith("especial:")) return clave;
   if (clave.startsWith("reenvio:")) return clave.split(":").slice(0, 2).join(":");
   if (clave.startsWith("token:")) return "token";
   return clave.split(":")[0] || "correo";
@@ -270,10 +272,11 @@ async function reclamarTrabajo(clavePrioritaria?: string) {
              OR s.clave LIKE 'token:%'
              OR s.clave LIKE 'reserva:%'
              OR s.clave LIKE 'reenvio:%'
+             OR s.clave LIKE 'especial:%'
            )
          ORDER BY CASE
            WHEN s.clave = $1 THEN 0
-           WHEN s.clave LIKE 'token:%' OR s.clave LIKE 'reserva:%' OR s.clave LIKE 'reenvio:%' THEN 1
+           WHEN s.clave LIKE 'token:%' OR s.clave LIKE 'reserva:%' OR s.clave LIKE 'reenvio:%' OR s.clave LIKE 'especial:%' THEN 1
            ELSE 2
          END, s.creada_en, s.id
          FOR UPDATE OF s SKIP LOCKED
@@ -301,6 +304,7 @@ async function reclamarTrabajo(clavePrioritaria?: string) {
                OR o.clave LIKE 'token:%'
                OR o.clave LIKE 'reserva:%'
                OR o.clave LIKE 'reenvio:%'
+               OR o.clave LIKE 'especial:%'
              )
          ) AS hay_mas
        FROM actualizado a`,
@@ -396,11 +400,27 @@ async function enviarLote(
         const png = archivo?.png ?? await generarQrBoleto(b.qr);
         qrMs = Date.now() - inicioQr;
         to = b.correo;
+        const urlBoletos = new URL("/mis-reservaciones", origenCorreo()).href;
         ({ subject, text, html } = plantillaBoleto(
           b,
-          new URL("/mis-reservaciones", origenCorreo()).href,
+          urlBoletos,
           archivo !== null,
         ));
+        const icsBoleto = generarCalendarioIcs(
+          b.actividades
+            .filter((act) => act.estado !== "cancelado")
+            .map((act, idx) => ({
+              uid: `pase-${b.id}-${idx}`,
+              titulo: b.titulo,
+              actividad: act.nombre,
+              fecha: act.fecha,
+              horaInicio: act.inicio,
+              horaFin: act.fin,
+              ubicacion: `${act.recinto} · ${act.lugar}`,
+              descripcion: `Pase Ticket Trade (${b.id}) · Titular: ${b.titular}`,
+              url: urlBoletos,
+            })),
+        );
         attachments = [
           ...(archivo ? [{
             filename: "boleto-tickettrade.pdf",
@@ -413,6 +433,101 @@ async function enviarLote(
             contentType: "image/png",
             cid: "qr-tickettrade",
           },
+          ...(icsBoleto ? [{
+            filename: "evento-tickettrade.ics",
+            content: Buffer.from(icsBoleto, "utf8"),
+            contentType: "text/calendar; charset=utf-8; method=PUBLISH",
+          }] : []),
+        ];
+      } else if (d.tipo === "boleto_especial") {
+        const esp = (
+          await pool.query(
+            `SELECT b.id_boleto_especial::text id,
+                    b.codigo_qr qr,
+                    b.codigo_manual,
+                    b.invalidado_en,
+                    e.titulo titulo_evento,
+                    a.nombre actividad,
+                    to_char(a.fecha, 'YYYY-MM-DD') fecha,
+                    to_char(a.hora_inicio, 'HH24:MI') inicio,
+                    to_char(a.hora_fin, 'HH24:MI') fin,
+                    rec.nombre recinto,
+                    coalesce(lr.codigo, 'Lugar asignado') lugar,
+                    bed.tipo_especial,
+                    bed.nombre_titular,
+                    bed.correo_destino
+               FROM ticket_trade."BoletoEspecial" b
+               JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo)
+               JOIN ticket_trade."Actividad" a USING(id_actividad)
+               JOIN ticket_trade."Evento" e USING(id_evento)
+               JOIN ticket_trade."Recinto" rec ON rec.id_recinto = a.id_recinto
+               LEFT JOIN ticket_trade."AsignacionAsiento" aa USING(id_compromiso_cupo)
+               LEFT JOIN ticket_trade."LugarActividad" la USING(id_lugar_actividad)
+               LEFT JOIN ticket_trade."LugarRecinto" lr USING(id_lugar_recinto)
+               JOIN infra.boleto_especial_detalle bed USING(id_boleto_especial)
+              WHERE b.id_boleto_especial = $1`,
+            [d.idBoletoEspecial],
+          )
+        ).rows[0];
+        if (!esp || esp.invalidado_en) {
+          await finalizar(job.id, "omitido", "BOLETO_ESPECIAL_NO_VIGENTE");
+          if (!hayMas) break;
+          continue;
+        }
+        if (typeof esp.correo_destino !== "string" || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(esp.correo_destino)) {
+          throw Error("Correo de boleto especial inválido.");
+        }
+        const inicioQr = Date.now();
+        const png = await generarQrBoleto(esp.qr);
+        qrMs = Date.now() - inicioQr;
+        to = esp.correo_destino;
+        const tipoEtiqueta =
+          esp.tipo_especial === "organizador"
+            ? "Organizador"
+            : esp.tipo_especial === "staff"
+              ? "Staff"
+              : "VIP / Invitado";
+        const urlCartelera = new URL("/eventos", origenCorreo()).href;
+        ({ subject, text, html } = plantillaBoletoEspecial(
+          {
+            titular: esp.nombre_titular || "Invitado especial",
+            tipoEtiqueta,
+            tituloEvento: esp.titulo_evento,
+            actividad: esp.actividad,
+            fecha: esp.fecha,
+            inicio: esp.inicio,
+            fin: esp.fin,
+            recinto: esp.recinto,
+            lugar: esp.lugar,
+            codigoManual: esp.codigo_manual,
+          },
+          urlCartelera,
+        ));
+        const icsEsp = generarCalendarioIcs([
+          {
+            uid: `especial-${esp.id}`,
+            titulo: esp.titulo_evento,
+            actividad: esp.actividad,
+            fecha: esp.fecha,
+            horaInicio: esp.inicio,
+            horaFin: esp.fin,
+            ubicacion: `${esp.recinto} · ${esp.lugar}`,
+            descripcion: `Acreditación especial (${tipoEtiqueta}) · Titular: ${esp.nombre_titular} · Código manual: ${esp.codigo_manual}`,
+            url: urlCartelera,
+          },
+        ]);
+        attachments = [
+          {
+            filename: "qr.png",
+            content: png,
+            contentType: "image/png",
+            cid: "qr-tickettrade",
+          },
+          ...(icsEsp ? [{
+            filename: "evento-tickettrade.ics",
+            content: Buffer.from(icsEsp, "utf8"),
+            contentType: "text/calendar; charset=utf-8; method=PUBLISH",
+          }] : []),
         ];
       } else if (d.tipo === "aviso" || d.tipo === "aviso_invitado") {
         const u = (

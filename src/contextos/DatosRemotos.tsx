@@ -506,6 +506,9 @@ function DatosDeSesion({ children, usuarioActual }: {
       codigo: string,
       _operador: string,
       idActividad?: string,
+      _usuarioOperador?: unknown,
+      _idEventoObjetivo?: string,
+      capturaManual?: boolean,
     ) => {
       if (!idActividad) {
         return {
@@ -518,7 +521,7 @@ function DatosDeSesion({ children, usuarioActual }: {
         setError("");
         const r = await api<any>("/taquilla/checkin", {
           metodo: "POST",
-          datos: { codigo, idActividad },
+          datos: { codigo, idActividad, ...(capturaManual ? { capturaManual: true } : {}) },
         });
         const nuevo = await cargar("El acceso ya se registró. Vuelve a consultar el historial antes de escanear otra vez.")
           .catch(() => estadoRef.current);

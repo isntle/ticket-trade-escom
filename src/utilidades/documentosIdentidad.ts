@@ -21,13 +21,13 @@ export async function validarDocumentoIdentidad(archivo: File) {
     throw new Error("Solo PDF de hasta 10 MiB por archivo.");
   const bytes = new Uint8Array(await archivo.arrayBuffer());
   const texto = new TextDecoder("latin1").decode(bytes);
+  // Se permite /Encrypt porque constancias y horarios oficiales del SAES/IPN suelen venir con bloqueo de edición sin contraseña de lectura.
   if (
-    !texto.startsWith("%PDF-") ||
-    !texto.includes("%%EOF") ||
-    /\/Encrypt\b/.test(texto)
+    !texto.slice(0, 1024).includes("%PDF-") ||
+    !texto.includes("%%EOF")
   )
     throw new Error(
-      "El archivo no es un PDF válido o está protegido por contraseña.",
+      "El archivo no es un PDF válido.",
     );
   if (/\/(JavaScript|JS|Launch|EmbeddedFiles)\b/.test(texto))
     throw new Error("El PDF contiene acciones o adjuntos no admitidos.");

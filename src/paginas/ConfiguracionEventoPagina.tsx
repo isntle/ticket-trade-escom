@@ -33,7 +33,8 @@ import {
   ArrowRight,
   Ticket,
   CalendarClock,
-  BarChart3
+  BarChart3,
+  QrCode
 } from 'lucide-react';
 import { useDatos } from '../contextos/DatosContexto';
 import { useCargarAgendasRecintos } from '../contextos/useDisponibilidadRecintos';
@@ -633,6 +634,33 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
             <span>Consultar panel</span>
           </button>
         </div>
+
+        {esPublicado && evento.fechas.some((f) => modalidadActividad(f, evento.modalidadAsistencia) !== 'libre') && (
+          <div className="mt-3 bg-white rounded-2xl border border-neutral-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
+                <QrCode className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-neutral-900">Control de acceso (Check-in)</h3>
+                </div>
+                <p className="text-sm text-neutral-500 mt-1 max-w-2xl">
+                  Escanea boletos QR o registra entradas manuales directamente en tus actividades sin necesidad de asignarte como Staff.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigate(`/staff?eventId=${encodeURIComponent(evento.id)}`)}
+              className="px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs shrink-0"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Abrir lector</span>
+            </button>
+          </div>
+        )}
       </section>
 
       {/* ========================================================================= */}

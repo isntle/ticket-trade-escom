@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { conTransaccion, modoBaseDatos, pool } from "../../bd/pool.js";
 import { fallo } from "../../comun/http.js";
+import { encolarAviso, registrarAvisoBandeja } from "../correos/avisos.js";
 
 const instalaciones = new Map<string, Promise<void>>();
 
@@ -84,12 +85,29 @@ export async function pedirRestriccion(actor: Actor, id: string, datos: { accion
   await conTransaccion(async c => {
     await c.query("SELECT pg_advisory_xact_lock(744220261107::bigint)");
     await comprobarCuenta(c, id);
+    const idPeticion = randomUUID();
     const r = await c.query(
       `INSERT INTO infra.peticion_restriccion(id,cuenta,accion,motivo,solicitudes,responsable,estado)
        VALUES($1,$2,$3,$4,$5,$6,'pendiente') ON CONFLICT DO NOTHING`,
-      [randomUUID(), id, accion, motivo.trim(), solicitudes.trim(), actor.nombre],
+      [idPeticion, id, accion, motivo.trim(), solicitudes.trim(), actor.nombre],
     );
     if (!r.rowCount) fallo("Ya existe una petición pendiente para esta cuenta.", 409);
+    const admins = await c.query(
+      `SELECT c.id_cuenta::text id
+         FROM ticket_trade."Cuenta" c
+         JOIN ticket_trade."TipoCuenta" tc USING(id_tipo_cuenta)
+         JOIN ticket_trade."EstadoCuenta" ec USING(id_estado_cuenta)
+        WHERE tc.nombre = 'Administrador' AND ec.nombre = 'Activa'`,
+    );
+    for (const adm of admins.rows) {
+      await registrarAvisoBandeja(c, {
+        destinatario: adm.id,
+        tipo: "peticion_restriccion:" + idPeticion,
+        titulo: accion === "aplicar" ? "Nueva petición de restricción" : "Solicitud para levantar restricción",
+        mensaje: `Subdirección (${actor.nombre}) registró una petición para ${accion} restricción de solicitudes. Motivo: ${motivo.trim()}`,
+        referencia: "/admin/restricciones",
+      });
+    }
   });
 }
 
@@ -134,6 +152,7 @@ export async function resolverRestriccion(actor: Actor, id: string, datos: {
     } else if (aceptar) {
       await c.query("DELETE FROM infra.restriccion_solicitudes WHERE cuenta=$1", [id]);
     }
+    let idRegistro = typeof peticionId === "string" ? peticionId : randomUUID();
     if (peticionId) {
       await c.query(
         `UPDATE infra.peticion_restriccion SET estado=$2,resolucion=$3,resuelta_por=$4,resuelta_en=clock_timestamp() WHERE id=$1`,
@@ -143,7 +162,36 @@ export async function resolverRestriccion(actor: Actor, id: string, datos: {
       await c.query(
         `INSERT INTO infra.peticion_restriccion(id,cuenta,accion,motivo,solicitudes,responsable,estado,resolucion,resuelta_por,resuelta_en)
          VALUES($1,$2,$3,$4,'', $5,'aceptada',$4,$6,clock_timestamp())`,
-        [randomUUID(), id, accion, motivo.trim(), actor.nombre, actor.id],
+        [idRegistro, id, accion, motivo.trim(), actor.nombre, actor.id],
+      );
+    }
+
+    // RF-24: La restricción y su resolución deberán ser notificadas y auditadas.
+    if (aceptar) {
+      const esAplicacion = Boolean(hasta);
+      const titulo = esAplicacion
+        ? "Restricción aplicada para nuevas solicitudes de eventos"
+        : "Se levantó la restricción de solicitudes de eventos";
+      const vigenciaTexto = esAplicacion && typeof desde === "string"
+        ? ` Vigencia: ${new Date(instante(desde)).toLocaleString("es-MX", { timeZone: "America/Mexico_City" })} a ${new Date(instante(hasta)).toLocaleString("es-MX", { timeZone: "America/Mexico_City" })}.`
+        : "";
+      const detalle = esAplicacion
+        ? `Administración aplicó una restricción temporal para enviar nuevas solicitudes de evento.${vigenciaTexto} Motivo: ${motivo.trim()}. Tus eventos aprobados, reservaciones y acceso a tu perfil se conservan sin cambios.`
+        : `Administración levantó la restricción para enviar nuevas solicitudes de evento. Motivo: ${motivo.trim()}.`;
+      await registrarAvisoBandeja(c, {
+        destinatario: id,
+        tipo: "restriccion_resolucion:" + idRegistro,
+        titulo,
+        mensaje: detalle,
+        referencia: "/perfil",
+      });
+      await encolarAviso(
+        c,
+        id,
+        "restriccion-resolucion:" + idRegistro,
+        titulo,
+        detalle,
+        "/perfil",
       );
     }
   });

@@ -5,6 +5,8 @@ import {ruta,fallo,texto,idEntero} from '../../comun/http.js';
 import {hashContrasena} from '../../comun/seguridad.js';
 import {crearToken,consumirToken} from './tokens.js';
 import {correoHabilitado} from '../correos/servicio.js';
+import { boletaIdentidadValida } from '../../../src/dominio/identidad.js';
+import { evaluarRequisitosContrasena } from '../../../src/utilidades/validaciones.js';
 
 export const routerAltas = Router();
 const validarCorreoServicio = () => {if(!correoHabilitado()) fallo('El envío de invitaciones no está disponible. Inténtalo cuando el servicio de correo esté habilitado.',503);};
@@ -20,8 +22,8 @@ routerAltas.post('/usuarios',exigirSesion,ruta(async(req,res)=>{
   const rol=texto(b.rol,'el perfil',30);
   if(!['Estudiante','Empleado del IPN','Externo'].includes(rol)) fallo('Selecciona estudiante, empleado del IPN o externo.');
   if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(correo) || (rol!=='Externo' && correo.split('@')[1] !== (rol==='Estudiante'?'alumno.ipn.mx':'ipn.mx'))) fallo('El correo no corresponde al perfil: estudiante @alumno.ipn.mx, empleado @ipn.mx o un correo válido para externos.');
-  if(rol==='Estudiante' && (typeof b.boleta!=='string'||!/^([0-9]{10}|(PE|PP)[0-9]{8})$/i.test(b.boleta.trim()))) fallo('Captura una boleta válida.');
-  if(rol==='Empleado del IPN'&&(typeof b.rfc!=='string'||!/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/i.test(b.rfc.trim()))) fallo('Captura un RFC válido.');
+  if(rol==='Estudiante' && (typeof b.boleta!=='string'||!boletaIdentidadValida(b.boleta))) fallo('La boleta debe tener 10 dígitos empezando con el año de ingreso (ej. 2024630123) o prefijo PE/PP seguido de 8 dígitos.');
+  if(rol==='Empleado del IPN'&&(typeof b.rfc!=='string'||!/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/i.test(b.rfc.trim()))) fallo('Captura un RFC válido de 12 o 13 caracteres.');
   const id=await conTransaccion(async c=>{
     await c.query('SELECT pg_advisory_xact_lock(744220261107::bigint)');
     const anterior=await c.query('SELECT 1 FROM ticket_trade."Cuenta" WHERE lower(correo)=$1',[correo]);
@@ -51,7 +53,8 @@ routerAltas.post('/usuarios/:id/invitacion',exigirSesion,ruta(async(req,res)=>{
 
 routerAltas.post('/activar-cuenta',ruta(async(req,res)=>{
   const password=texto(req.body?.password,'la contraseña',1024);
-  if(password.length<8||!/[A-Z]/.test(password)||!/[a-z]/.test(password)||!/[0-9]/.test(password)) fallo('Usa al menos 8 caracteres con mayúscula, minúscula y número.');
+  const evalPass=evaluarRequisitosContrasena(password);
+  if(!evalPass.valida) fallo(evalPass.mensajeFaltantes);
   const hash=await hashContrasena(password);
   await conTransaccion(async c=>{
     const t=await consumirToken(c,req.body?.token,'Confirmación de correo');

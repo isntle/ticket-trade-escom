@@ -7,6 +7,7 @@ import { liberarApartadosVencidos } from "../../bd/apartados.js";
 import { exigirSesion } from "../identidad/auth.js";
 import { origenSeguro } from "../../comun/seguridad.js";
 import { fallo, idEntero, ruta, texto } from "../../comun/http.js";
+import { encolarCorreo } from "../correos/servicio.js";
 
 const SQL_INFRA_ESPECIALES = `
 CREATE SCHEMA IF NOT EXISTS infra;
@@ -394,10 +395,30 @@ routerEspeciales.post(
         );
       }
 
+      let correosEncolados = 0;
+      for (const idBoleto of idsEmitidos) {
+        const encolado = await encolarCorreo(
+          c,
+          u.id,
+          "especial:" + idBoleto,
+          { tipo: "boleto_especial", idBoletoEspecial: idBoleto },
+        );
+        if (encolado) correosEncolados++;
+      }
+
       const boletos = await proyectarBoletosEspecialesPorIds(c, idsEmitidos);
-      return { ids: idsEmitidos, boletos, idempotente: false, reutilizado: false };
+      return {
+        ids: idsEmitidos,
+        boletos,
+        idempotente: false,
+        reutilizado: false,
+        correosEncolados,
+      };
     });
 
+    if (!resultado.reutilizado && resultado.ids.length > 0 && "correosEncolados" in resultado && (resultado.correosEncolados ?? 0) > 0) {
+      res.locals.claveCorreoPrioritaria = "especial:" + resultado.ids[0];
+    }
     res.status(resultado.idempotente ? 200 : 201).json({ datos: resultado });
   }),
 );

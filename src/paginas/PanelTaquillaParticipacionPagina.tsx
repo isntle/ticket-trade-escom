@@ -5,7 +5,7 @@ import { volverASeccion } from '../dominio/navegacion';
 import { afectaBloqueo } from '../dominio/bloqueos';
 import { inicioEnMexico } from '../dominio/solicitudes';
 import { etiquetaActividad, formatearFechaHoraInstitucional, indicadoresActividad, puedeAdministrarTaquilla, registrosDeActividad } from '../dominio/taquilla';
-import { filasParticipantesAutorizados, participantesAutorizadosDeEvento } from '../utilidades/exportarParticipantesCsv';
+import { filasParticipantesAutorizados, filasResumenTaquillaExcel, participantesAutorizadosDeEvento, protegerValorFormulaCsv } from '../utilidades/exportarParticipantesCsv';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
@@ -421,14 +421,49 @@ export const PanelTaquillaParticipacionPagina: React.FC<PropiedadesPanelTaquilla
     setErrorExportacion(false);
     try {
       const { default: escribirExcel } = await import('write-excel-file/browser');
+      const nombresRecintos = new Map(listaRecintos.map(r => [r.id, r.nombre]));
+      const filasResumen = filasResumenTaquillaExcel(
+        evento.titulo,
+        metricasSesiones.map((m) => {
+          const indice = evento.fechas.findIndex(f => f.id === m.fecha.id);
+          return {
+            actividad: nombreActividad(m.fecha, indice >= 0 ? indice : 0),
+            fechaHorario: `${m.fecha.fecha} ${m.fecha.horaInicio}–${m.fecha.horaFin}`,
+            recinto: nombresRecintos.get(m.fecha.idRecinto) || 'Recinto no disponible',
+            aforo: m.aforo,
+            reservaciones: m.reservaciones,
+            especiales: m.especiales,
+            disponibles: m.disponibles,
+            asistencias: m.asistencias,
+          };
+        }),
+      );
+      const hojaResumen = filasResumen.map((fila, idx) =>
+        fila.map((celda) => {
+          const esEncabezado = idx === 3 || idx === filasResumen.length - 1 || (idx <= 1 && celda === fila[0]);
+          if (typeof celda === 'number') {
+            return { value: celda, type: Number, ...(esEncabezado ? { fontWeight: 'bold' as const } : {}) };
+          }
+          return { value: String(celda), ...(esEncabezado ? { fontWeight: 'bold' as const } : {}) };
+        }),
+      );
       const [encabezados, ...filas] = filasParticipantesAutorizados(participantes);
-      await escribirExcel([
+      const hojaParticipantes = [
         encabezados.map(value => ({ value, fontWeight: 'bold' as const })),
-        ...filas,
-      ], {
-        sheet: 'Participantes',
-        columns: [36, 29, 29, 29, 22, 16, 23].map(width => ({ width })),
-      }).toFile('participantes-evento-' + evento.id + '.xlsx');
+        ...filas.map(fila => fila.map(celda => ({ value: protegerValorFormulaCsv(celda) }))),
+      ];
+      await escribirExcel([
+        {
+          sheet: 'Resumen',
+          columns: [34, 24, 26, 10, 15, 18, 13, 19, 13, 13].map(width => ({ width })),
+          data: hojaResumen,
+        },
+        {
+          sheet: 'Participantes',
+          columns: [36, 29, 29, 29, 22, 16, 23].map(width => ({ width })),
+          data: hojaParticipantes,
+        },
+      ]).toFile('participantes-evento-' + evento.id + '.xlsx');
     } catch {
       setErrorExportacion(true);
     } finally {
@@ -489,7 +524,7 @@ export const PanelTaquillaParticipacionPagina: React.FC<PropiedadesPanelTaquilla
             <button
               type="button"
               onClick={() => void exportarParticipantes()}
-              disabled={!participantes.length || actualizando || exportando}
+              disabled={(!participantes.length && !metricasSesiones.length) || actualizando || exportando}
               aria-describedby="filtros-exportacion-csv"
               className="px-4 py-2.5 bg-white border border-neutral-300 hover:border-[#7a132b] text-[#7a132b] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >

@@ -2,9 +2,10 @@ import { AvisoResultado } from "../ui/AvisoResultado";
 import React, { useState } from "react";
 import { apiActiva } from "../../servicios/modoDatos";
 import { cabecerasModo } from "../../servicios/http";
-import { QrCode, CalendarDays, MapPin, Clock3 } from "lucide-react";
+import { QrCode, CalendarDays, CalendarPlus, MapPin, Clock3 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { InsigniaEstadoTaquilla } from "./InsigniaEstadoTaquilla";
+import { descargarCalendarioIcs, extraerHorarioRango } from "../../utilidades/calendarioIcs";
 import type { BoletoDigital } from "../../tipos";
 
 export type AccesoBoleto = BoletoDigital & {
@@ -134,14 +135,42 @@ export const TarjetaBoleto: React.FC<PropiedadesTarjetaBoleto> = ({
               {acceso.estado === "valido" &&
                 acceso.entradaPendiente !== false && (
                   <>
-                    <button
-                      type="button"
-                      disabled={!!acceso.restriccionCancelacion}
-                      onClick={() => alCancelar(acceso)}
-                      className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 disabled:cursor-not-allowed disabled:border-neutral-200 disabled:text-neutral-400"
-                    >
-                      Cancelar esta reservación
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      {extraerHorarioRango(acceso.horaEvento) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rango = extraerHorarioRango(acceso.horaEvento);
+                            if (!rango) return;
+                            descargarCalendarioIcs(
+                              `ticket-trade-${acceso.idFechaEvento}.ics`,
+                              [{
+                                uid: `boleto-${acceso.id}`,
+                                titulo: acceso.tituloEvento,
+                                actividad: acceso.nombreDia,
+                                fecha: acceso.fechaEvento,
+                                horaInicio: rango.inicio,
+                                horaFin: rango.fin,
+                                ubicacion: `${acceso.nombreRecinto} · ${acceso.etiquetaAsiento || "Acceso general"}`,
+                                descripcion: `Titular: ${acceso.nombreUsuario} · Presenta tu QR en puerta 30 min antes.`,
+                              }],
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold text-neutral-700 hover:border-[#7a132b] hover:text-[#7a132b] cursor-pointer"
+                        >
+                          <CalendarPlus size={15} aria-hidden="true" />
+                          Agregar al calendario
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!!acceso.restriccionCancelacion}
+                        onClick={() => alCancelar(acceso)}
+                        className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 disabled:cursor-not-allowed disabled:border-neutral-200 disabled:text-neutral-400"
+                      >
+                        Cancelar esta reservación
+                      </button>
+                    </div>
                     {acceso.restriccionCancelacion && (
                       <p className="text-xs leading-relaxed text-neutral-500">
                         {acceso.restriccionCancelacion}

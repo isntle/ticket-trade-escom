@@ -3,7 +3,8 @@ import { accesoPendienteDelEvento, agruparPasesEvento } from "../dominio/pasesEv
 import { inicioEnMexico } from "../dominio/solicitudes";
 import { nombreActividad } from '../dominio/actividades';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Ticket } from 'lucide-react';
+import { CheckCircle2, Clock, Ticket, WifiOff } from 'lucide-react';
+import { guardarBoletosOffline, leerBoletosOffline } from '../utilidades/cacheBoletosOffline';
 import { useDatos } from '../contextos/DatosContexto';
 import { useAutenticacion } from '../contextos/AutenticacionContexto';
 import { useNotificaciones } from '../contextos/NotificacionesContexto';
@@ -46,12 +47,41 @@ export const MisBoletosPagina: React.FC<PropiedadesMisBoletos> = ({ navigate }) 
   const [boletoACancelar, setBoletoACancelar] = useState<BoletoConDia | null>(null);
   const [participacionParaRetirar, setParticipacionParaRetirar] = useState<FilaHistorial | null>(null);
   const [ahora, setAhora] = useState(Date.now());
+  const [enLinea, setEnLinea] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [cacheOffline, setCacheOffline] = useState(() => (usuarioActual ? leerBoletosOffline(usuarioActual.id) : null));
   const ofertaEnProceso = useRef<string | null>(null);
 
-  const boletosDelUsuario = useMemo(
+  useEffect(() => {
+    const marcarEnLinea = () => setEnLinea(true);
+    const marcarSinConexion = () => setEnLinea(false);
+    window.addEventListener('online', marcarEnLinea);
+    window.addEventListener('offline', marcarSinConexion);
+    return () => {
+      window.removeEventListener('online', marcarEnLinea);
+      window.removeEventListener('offline', marcarSinConexion);
+    };
+  }, []);
+
+  const boletosEnVivo = useMemo(
     () => usuarioActual ? listaBoletos.filter((boleto) => boleto.idUsuario === usuarioActual.id) : [],
     [listaBoletos, usuarioActual]
   );
+
+  useEffect(() => {
+    if (!usuarioActual) {
+      setCacheOffline(null);
+      return;
+    }
+    if (enLinea && boletosEnVivo.length > 0) {
+      guardarBoletosOffline(usuarioActual.id, boletosEnVivo);
+      setCacheOffline(leerBoletosOffline(usuarioActual.id));
+    } else {
+      setCacheOffline(leerBoletosOffline(usuarioActual.id));
+    }
+  }, [usuarioActual, enLinea, boletosEnVivo]);
+
+  const usandoCacheOffline = !enLinea && boletosEnVivo.length === 0 && Boolean(cacheOffline?.boletos.length);
+  const boletosDelUsuario = usandoCacheOffline ? (cacheOffline?.boletos || []) : boletosEnVivo;
   const pasesDelUsuario=agruparPasesEvento(boletosDelUsuario);
   const pendiente=(boleto:BoletoDigital)=>accesoPendienteDelEvento(boleto,listaEventos.find(e=>e.id===boleto.idEvento));
   const pasesActivos = pasesDelUsuario.filter(pase=>pase.accesos.some(pendiente));
@@ -256,6 +286,20 @@ export const MisBoletosPagina: React.FC<PropiedadesMisBoletos> = ({ navigate }) 
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <EncabezadoPagina titulo="Mis boletos e historial"
         descripcion="Consulta tus boletos, actividades reservadas y estado de entrada." />
+
+      {!enLinea && (
+        <div role="status" className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <WifiOff className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+          <div>
+            <p className="font-bold">Sin conexión a internet</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-amber-900">
+              {pasesActivos.length > 0
+                ? 'Mostrando tus pases guardados en este dispositivo para presentarlos en puerta. Usa "Modo puerta" para ampliar el QR.'
+                : 'No hay pases guardados en caché en este dispositivo. Al recuperar conexión se actualizarán tus boletos.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {totalRegistros === 0 && (
         <div className="mb-6">
