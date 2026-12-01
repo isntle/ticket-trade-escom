@@ -72,7 +72,7 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
   eventId,
   navigate
 }) => {
-  const { listaEventos, listaRecintos, listaArreglos, listaReservaciones, listaBoletos, cancelarUnidadEvento, bitacoraEscaneos, obtenerListaDeVerificacion, publicarEvento, actualizarEvento, eliminarFechaEvento, verificarDisponibilidadRecinto, cancelarReservacionPorEvento } = useDatos();
+  const { listaEventos, listaRecintos, listaArreglos, listaReservaciones, listaBoletos, cancelarUnidadEvento, bitacoraEscaneos, obtenerListaDeVerificacion, publicarEvento, actualizarEvento, verificarDisponibilidadRecinto } = useDatos();
   const { mostrarNotificacion } = useNotificaciones();
   const { usuarioActual, rolActivo, todosLosUsuarios } = useAutenticacion();
   const bloqueoGuardado=React.useRef(false);
@@ -587,10 +587,14 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-neutral-900">Apertura y cierre de inscripciones</h3>
+                <h3 className="text-sm font-bold text-neutral-900">
+                  {apiActiva ? 'Estado de inscripciones y cupos' : 'Apertura y cierre de inscripciones'}
+                </h3>
               </div>
               <p className="text-sm text-neutral-500 mt-1 max-w-2xl">
-                Abre o cierra la taquilla por actividad y consulta el historial de cambios.
+                {apiActiva
+                  ? 'Consulta el estado de inscripciones y los lugares disponibles por actividad.'
+                  : 'Abre o cierra la taquilla por actividad y consulta el historial de cambios.'}
               </p>
             </div>
           </div>
@@ -601,7 +605,7 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
             className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs shrink-0"
           >
             <CalendarClock className="w-3.5 h-3.5" />
-            <span>Gestionar inscripciones</span>
+            <span>{apiActiva ? 'Consultar inscripciones' : 'Gestionar inscripciones'}</span>
           </button>
         </div>
 
