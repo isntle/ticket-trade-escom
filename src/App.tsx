@@ -3,6 +3,9 @@ import { DistribucionActividadRemota } from "./paginas/DistribucionActividadRemo
 import { apiActiva } from './servicios/modoDatos';
 import { GestionAcademicaPagina } from "./paginas/GestionAcademicaPagina";
 import { modoDemostracionActivo } from './dominio/demostracion';
+import { modoPruebasActivo } from './dominio/pruebasUsabilidad';
+import { DockPruebasUsabilidad } from './componentes/pruebas/DockPruebasUsabilidad';
+import { PanelPruebasUsabilidadPagina } from './paginas/PanelPruebasUsabilidadPagina';
 import { esRegreso, alternativaRegreso, destinoInternoSeguro, volverASeccion } from './dominio/navegacion';
 import { CatalogoRecintosPagina } from "./paginas/CatalogoRecintosPagina";
 import React, { useState, useEffect } from "react";
@@ -56,11 +59,14 @@ function ContenidoApp() {
     return window.location.search || "";
   });
 
+  const [modoPruebas, setModoPruebas] = useState<boolean>(() => modoPruebasActivo());
+
   // Escuchar eventos de navegación del navegador (adelante / atrás)
   useEffect(() => {
     const alCambiarHistorial = () => {
       setRutaActual(window.location.pathname || "/");
       setParametrosBusqueda(window.location.search || "");
+      setModoPruebas(modoPruebasActivo());
       requestAnimationFrame(()=>window.scrollTo({top:window.history.state?.scrollTT || 0,behavior:"instant"}));
     };
     window.addEventListener("popstate", alCambiarHistorial);
@@ -79,6 +85,7 @@ function ContenidoApp() {
     if (actual === rutaConParametros) return;
     const url = new URL(rutaConParametros, window.location.origin);
     if (modoDemostracionActivo() && !url.searchParams.has('demo')) url.searchParams.set('demo','1');
+    if (modoPruebasActivo() && !url.searchParams.has('pruebas')) url.searchParams.set('pruebas','1');
     rutaConParametros = url.pathname + url.search + url.hash;
     window.history.replaceState({...window.history.state,scrollTT:window.scrollY},'',actual);
     const acceso = ['/login','/registro','/confirmar-correo'].includes(window.location.pathname);
@@ -90,6 +97,7 @@ function ContenidoApp() {
     else window.history.pushState(estado, '', rutaConParametros);
     setRutaActual(url.pathname);
     setParametrosBusqueda(url.search);
+    setModoPruebas(modoPruebasActivo());
     window.dispatchEvent(new Event('tt:navegacion'));
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
@@ -497,6 +505,9 @@ function ContenidoApp() {
     if (rutaActual === "/recuperar-password") {
       return <AutenticacionPagina view="recuperar" navigate={navegarA} />;
     }
+    if (rutaActual === "/pruebas/panel") {
+      return <PanelPruebasUsabilidadPagina navegarA={navegarA} />;
+    }
 
     // Ruta por defecto: Cartelera general de eventos
     return <section className="mx-auto max-w-xl px-5 py-16"><h1 className="text-2xl font-bold">Página no disponible</h1><p className="mt-3 text-neutral-600">Este enlace no corresponde a una pantalla disponible. Puedes continuar desde la cartelera.</p><BotonRegresar destino="Volver a la cartelera" alVolver={() => navegarA(volverASeccion("/eventos"))} /></section>;
@@ -529,6 +540,23 @@ function ContenidoApp() {
           {/* Explorador académico de casos de uso y escenarios de demostración */}
           {!apiActiva && <ExploradorCasosUso navegarA={navegarA} />}
         </>
+      )}
+
+      {/* Modo Pruebas de Usabilidad en Tiempo Real (?pruebas=1) */}
+      {modoPruebas && (
+        <DockPruebasUsabilidad
+          rutaActual={rutaActual}
+          rolActivo={rolActivo || "visitante"}
+          navegarA={navegarA}
+          alSalir={() => {
+            setModoPruebas(false);
+            const url = new URL(window.location.href);
+            url.searchParams.delete("pruebas");
+            url.searchParams.delete("evaluacion");
+            window.history.replaceState(window.history.state, "", url.pathname + url.search);
+            setParametrosBusqueda(url.search);
+          }}
+        />
       )}
     </div>
   );

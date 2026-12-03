@@ -12,6 +12,7 @@ import { pool, seleccionarBaseDatos } from "./bd/pool.js";
 import { routerAuth } from "./modulos/identidad/auth.js";
 import { routerPassword } from "./modulos/identidad/password.js";
 import { routerOrganizacion } from "./modulos/organizacion/rutas.js";
+import { routerPruebas } from "./modulos/pruebas/rutas.js";
 
 export const app = express();
 
@@ -28,6 +29,7 @@ app.use("/api/archivos", routerArchivos);
 app.use("/api/taquilla", routerTaquilla);
 app.use("/api/estado", routerEstado);
 app.use("/api/organizacion", routerOrganizacion);
+app.use("/api/pruebas", routerPruebas);
 
 // Recuperación diaria de avisos pendientes; la clave solo vive en el servidor.
 app.get('/api/correos/procesar', async(req,res,next)=>{
