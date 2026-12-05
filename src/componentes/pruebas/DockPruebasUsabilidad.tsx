@@ -42,7 +42,7 @@ import {
   type SeveridadHallazgo,
 } from "../../dominio/pruebasUsabilidad";
 import {
-  eliminarSesionPrueba,
+  descartarSesionPrueba,
   guardarSesionActivaLocal,
   guardarSesionPrueba,
   leerSesionActiva,
@@ -51,6 +51,7 @@ import {
 interface Props {
   rutaActual: string;
   rolActivo: string;
+  puedeVerResultados: boolean;
   navegarA: (ruta: string) => void;
   alSalir: () => void;
 }
@@ -68,10 +69,12 @@ type VistaDock = "inicio" | "mision" | "reportar" | "seq" | "encuesta" | "resume
 export function DockPruebasUsabilidad({
   rutaActual,
   rolActivo,
+  puedeVerResultados,
   navegarA,
   alSalir,
 }: Props) {
   const [sesion, setSesion] = useState<SesionPruebaUsabilidad | null>(() => leerSesionActiva());
+  const [envioEncuesta, setEnvioEncuesta] = useState<"servidor" | "local">("local");
   const [minimizado, setMinimizado] = useState(false);
   const [vista, setVista] = useState<VistaDock>(() =>
     leerSesionActiva() ? "mision" : "inicio",
@@ -191,7 +194,7 @@ export function DockPruebasUsabilidad({
       participante.trim() ||
       `Participante ${new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}`;
     const nueva: SesionPruebaUsabilidad = {
-      id: `eval-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `eval-${crypto.randomUUID()}`,
       evaluador: nombreEval,
       participante: nombrePart,
       perfilParticipante: perfil,
@@ -341,15 +344,13 @@ export function DockPruebasUsabilidad({
       promedioFuncionalidad,
     };
     setSesion(finalizada);
-    await guardarSesionPrueba(finalizada);
+    setEnvioEncuesta(await guardarSesionPrueba(finalizada));
     setGuardandoEncuesta(false);
     setVista("resumen");
   };
 
   const cancelarYDescartar = async () => {
-    if (sesion) {
-      await eliminarSesionPrueba(sesion.id);
-    }
+    const descartada = !sesion || await descartarSesionPrueba(sesion.id);
     guardarSesionActivaLocal(null);
     setSesion(null);
     setParticipante("");
@@ -359,7 +360,7 @@ export function DockPruebasUsabilidad({
     setPausada(false);
     setAlertaFriccion(false);
     setVista("inicio");
-    setAvisoBreve("Prueba cancelada. No se guardó ningún registro.");
+    setAvisoBreve(descartada ? "Prueba descartada." : "Prueba cerrada en este navegador. El servidor puede conservarla como sesión en curso.");
   };
 
   const nuevaEvaluacion = () => {
@@ -379,7 +380,7 @@ export function DockPruebasUsabilidad({
     alSalir();
   };
 
-  if (rutaActual === "/pruebas/panel") {
+  if (rutaActual === "/pruebas/panel" || rutaActual === "/pruebas/resultados") {
     return null;
   }
 
@@ -538,7 +539,7 @@ export function DockPruebasUsabilidad({
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-neutral-900">Evaluación registrada</h2>
+              <h2 className="text-lg font-bold text-neutral-900">{envioEncuesta === "servidor" ? "Evaluación enviada" : "Evaluación guardada en este navegador"}</h2>
               <p className="text-sm text-neutral-600">
                 {sesion.participante} · Evaluador: {sesion.evaluador}
               </p>
@@ -571,6 +572,18 @@ export function DockPruebasUsabilidad({
             </div>
           </div>
 
+          {envioEncuesta === "local" && <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            <p>Para incluir esta evaluación en el panel del equipo, conéctate y usa una sesión de Ticket Trade o desbloquea el modo presentación.</p>
+            <button type="button" disabled={guardandoEncuesta}
+              onClick={async () => {
+                setGuardandoEncuesta(true);
+                setEnvioEncuesta(await guardarSesionPrueba(sesion));
+                setGuardandoEncuesta(false);
+              }}
+              className="mt-2 font-semibold underline disabled:opacity-50">
+              {guardandoEncuesta ? "Enviando…" : "Volver a enviar al servidor"}
+            </button>
+          </div>}
           <div className="mt-6 flex flex-wrap justify-end gap-2">
             <button
               type="button"
@@ -579,7 +592,7 @@ export function DockPruebasUsabilidad({
             >
               Evaluar otra persona
             </button>
-            <button
+            {puedeVerResultados && <button
               type="button"
               onClick={() => {
                 setMinimizado(true);
@@ -589,7 +602,7 @@ export function DockPruebasUsabilidad({
             >
               <BarChart3 className="h-4 w-4" />
               Ver panel de métricas
-            </button>
+            </button>}
           </div>
         </div>
       </div>
@@ -619,14 +632,14 @@ export function DockPruebasUsabilidad({
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <button
+          {puedeVerResultados && <button
             type="button"
             title="Panel de métricas (Superadmin)"
             onClick={() => navegarA("/pruebas/panel")}
             className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-200/60 hover:text-[#7a132b] cursor-pointer"
           >
             <BarChart3 className="h-4 w-4" />
-          </button>
+          </button>}
           <button
             type="button"
             title="Minimizar"
@@ -726,14 +739,14 @@ export function DockPruebasUsabilidad({
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <button
+            {puedeVerResultados && <button
               type="button"
               onClick={() => navegarA("/pruebas/panel")}
               className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 cursor-pointer"
             >
               <BarChart3 className="h-3.5 w-3.5 text-[#7a132b]" />
               Panel métricas
-            </button>
+            </button>}
             <button
               type="submit"
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#7a132b] px-4 py-2 text-xs font-bold text-white hover:bg-[#630f23] cursor-pointer"

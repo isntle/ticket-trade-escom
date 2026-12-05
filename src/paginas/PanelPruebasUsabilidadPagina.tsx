@@ -40,6 +40,7 @@ interface Props {
 
 export function PanelPruebasUsabilidadPagina({ navegarA }: Props) {
   const [sesiones, setSesiones] = useState<SesionPruebaUsabilidad[]>([]);
+  const [error, setError] = useState("");
   const [origen, setOrigen] = useState<"servidor" | "local">("local");
   const [cargando, setCargando] = useState(true);
   const [filtroEvaluador, setFiltroEvaluador] = useState<string>("todos");
@@ -85,10 +86,17 @@ export function PanelPruebasUsabilidadPagina({ navegarA }: Props) {
 
   const cargar = async () => {
     setCargando(true);
-    const res = await listarSesionesPrueba();
-    setSesiones(res.sesiones);
-    setOrigen(res.origen);
-    setCargando(false);
+    setError("");
+    try {
+      const res = await listarSesionesPrueba();
+      setSesiones(res.sesiones);
+      setOrigen(res.origen);
+    } catch {
+      setSesiones([]);
+      setError("No se pudieron consultar las sesiones del servidor.");
+    } finally {
+      setCargando(false);
+    }
   };
 
   useEffect(() => {
@@ -228,6 +236,12 @@ export function PanelPruebasUsabilidadPagina({ navegarA }: Props) {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button type="button" onClick={() => navegarA("/pruebas/resultados")} className="rounded-lg bg-[#7a132b] px-4 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a132b]">
+          Ver resultados para la presentación
+        </button>
+        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      </div>
       {/* Encabezado */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
         <div>
@@ -241,7 +255,7 @@ export function PanelPruebasUsabilidadPagina({ navegarA }: Props) {
           <p className="mt-1 text-sm text-neutral-600">
             Seguimiento por integrante (meta: {META_EVALUADOS_POR_INTEGRANTE} evaluados c/u), puntaje SUS, eficacia de misiones y hallazgos capturados en vivo.
             <span className="ml-2 rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-600">
-              Origen: {origen === "servidor" ? "PostgreSQL + respaldo local" : "Almacenamiento local"}
+              Origen: {origen === "servidor" ? "PostgreSQL" : "Almacenamiento local"}
             </span>
           </p>
         </div>
