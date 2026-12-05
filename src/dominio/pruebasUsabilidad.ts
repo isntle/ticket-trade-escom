@@ -260,7 +260,7 @@ export const MISIONES_PRUEBA: MisionPrueba[] = [
       "Entra al escáner de accesos como Staff u Organizador.",
       "Revisa el contador de asistencia en vivo y prueba la captura manual de folio.",
     ],
-    rutaSugerida: "/staff/escaneo",
+    rutaSugerida: "/staff",
   },
 
   // RUTA C: SUBDIRECCIÓN Y ADMINISTRACIÓN

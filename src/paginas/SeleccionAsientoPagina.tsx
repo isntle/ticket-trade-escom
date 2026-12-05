@@ -320,7 +320,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
     if (resultado.exito) {
       const msg = obtenerMensaje('OK-MT-01', { día: nombreActividad(fecha) });
       mostrarNotificacion(msg.titulo, msg.descripcion, msg.tipo);
-      navigate(evento.visibilidad === 'privado' ? '/mis-reservaciones' : rutaDetalle);
+      navigate('/mis-reservaciones');
     } else {
       if (!apiActiva) {
         liberarApartadoAsiento(reservacionActiva.id);
@@ -370,7 +370,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
       if (confirmacion.exito) {
         const msg = obtenerMensaje('OK-MT-01', { día: nombreActividad(fecha) });
         mostrarNotificacion(msg.titulo, msg.descripcion, msg.tipo);
-        navigate(evento.visibilidad === 'privado' ? '/mis-reservaciones' : rutaDetalle);
+        navigate('/mis-reservaciones');
       } else mostrarFalloConfirmacion(confirmacion);
       return;
     }
@@ -392,7 +392,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
       if (confirmacion.exito) {
         const msg = obtenerMensaje('OK-MT-01', { día: nombreActividad(fecha) });
         mostrarNotificacion(msg.titulo, msg.descripcion, msg.tipo);
-        navigate(evento.visibilidad === 'privado' ? '/mis-reservaciones' : rutaDetalle);
+        navigate('/mis-reservaciones');
       } else {
         mostrarFalloConfirmacion(confirmacion);
       }
@@ -559,10 +559,18 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
               <div className="space-y-4 text-xs">
                 <div className="p-3.5 rounded-xl bg-[#7a132b]/5 border border-[#7a132b]/20">
                   <div className="text-[11px] text-neutral-500">
-                    {esSinMapa ? 'Tipo de Acceso' : 'Asiento Seleccionado'}
+                    {esSinMapa
+                      ? 'Tipo de Acceso'
+                      : recinto?.tipo === 'laboratorio'
+                        ? 'Estación Seleccionada'
+                        : 'Asiento Seleccionado'}
                   </div>
                   <div className="text-xl font-bold font-mono text-[#7a132b] mt-0.5">
-                    {esSinMapa ? 'Cupo General' : `Fila ${asientoSeleccionado?.fila}, Butaca ${asientoSeleccionado?.numero}`}
+                    {esSinMapa
+                      ? 'Cupo General'
+                      : recinto?.tipo === 'laboratorio'
+                        ? `Estación ${asientoSeleccionado?.etiqueta || `PC${asientoSeleccionado?.numero}`}`
+                        : `Fila ${asientoSeleccionado?.fila}, Butaca ${asientoSeleccionado?.numero}`}
                   </div>
                   <div className="text-[11px] text-neutral-600 mt-1 capitalize">
                     Categoría: <span className="font-semibold">{esSinMapa ? 'General' : asientoSeleccionado?.categoria}</span>

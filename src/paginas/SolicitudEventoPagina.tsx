@@ -779,6 +779,7 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
               <EditorCartel
+                obligatorio
                 urlImagen={urlImagen}
                 nombre={nombreBanner}
                 alCambiar={(url, nombre) => {

@@ -215,9 +215,16 @@ export async function encolarCorreo(
     ],
   );
   const ctx = contextoCorreo.getStore();
-  if (ctx && r.rowCount) {
-    ctx.encolados++;
-    if (esClavePrioritaria(clave)) ctx.clavePrioritaria = clave;
+  if (ctx) {
+    if (r.rowCount) {
+      ctx.encolados++;
+      if (esClavePrioritaria(clave)) ctx.clavePrioritaria = clave;
+      else if (!ctx.clavePrioritaria) ctx.clavePrioritaria = clave;
+    } else {
+      // Si ya existía la clave pero sigue pendiente, asegurar despacho inmediato.
+      ctx.encolados++;
+      if (!ctx.clavePrioritaria) ctx.clavePrioritaria = clave;
+    }
   }
   return true;
 }

@@ -11,13 +11,25 @@ import {
 const INTERVALO_BARRIDO_MS = 60_000;
 let ultimoBarridoMs = 0;
 
-function puedeGenerarCorreos(req: IncomingMessage) {
-  if (req.method === "POST" || req.method === "PATCH") return true;
+function esLecturaPrecalentamiento(req: IncomingMessage) {
+  if (req.method !== "GET" || typeof req.url !== "string") return false;
   return (
-    req.method === "GET" &&
-    typeof req.url === "string" &&
-    /^\/api\/taquilla\/actividades\/[1-9]\d*\/disponibilidad(?:$|\?)/.test(req.url)
+    /^\/api\/taquilla\/actividades\/[1-9]\d*\/disponibilidad(?:$|\?)/.test(req.url) ||
+    /^\/api\/auth\/(?:sesion|periodos)(?:$|\?)/.test(req.url) ||
+    /^\/api\/estado(?:$|\?|\/)/.test(req.url)
   );
+}
+
+function puedeGenerarCorreos(req: IncomingMessage) {
+  if (
+    req.method === "POST" ||
+    req.method === "PATCH" ||
+    req.method === "PUT" ||
+    req.method === "DELETE"
+  ) {
+    return true;
+  }
+  return esLecturaPrecalentamiento(req);
 }
 
 export default function handler(req: IncomingMessage, res: ServerResponse) {
@@ -73,7 +85,7 @@ export default function handler(req: IncomingMessage, res: ServerResponse) {
               );
               return;
             }
-            if (ctx.precalentarSmtp) {
+            if (ctx.precalentarSmtp || esLecturaPrecalentamiento(req)) {
               resolver(precalentarTransporteCorreo().then(() => {}, () => {}));
               return;
             }
