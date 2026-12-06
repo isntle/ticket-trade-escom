@@ -50,6 +50,7 @@ interface PropiedadesMapaAsientos {
   ocultarOrganizador?: boolean;
   mostrarLeyendaOcupado?: boolean;
   reservaDeshabilitada?: boolean;
+  motivoSoloVista?: string;
 }
 
 export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
@@ -65,6 +66,7 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
   ocultarOrganizador = false,
   mostrarLeyendaOcupado = false,
   reservaDeshabilitada = false,
+  motivoSoloVista,
   alSeleccionarAsiento,
   permiteEliminar = false,
   permitirVip = true
@@ -319,8 +321,12 @@ export const MapaAsientos: React.FC<PropiedadesMapaAsientos> = ({
       }
 
       if (reservaDeshabilitada && !noDisponible && !estaSeleccionado) {
-        estiloBoton = 'bg-neutral-50 border-neutral-200 text-neutral-500 cursor-not-allowed';
-        textoAyuda = `${lugar.etiqueta} — Selección no disponible por el momento`;
+        estiloBoton = motivoSoloVista
+          ? 'bg-white border-neutral-300 text-neutral-700 cursor-not-allowed'
+          : 'bg-neutral-50 border-neutral-200 text-neutral-500 cursor-not-allowed';
+        textoAyuda = `${lugar.etiqueta} — ${motivoSoloVista || 'Selección no disponible por el momento'}`;
+      } else if (estaSeleccionado && motivoSoloVista) {
+        textoAyuda = `${lugar.etiqueta} — Tu lugar confirmado`;
       }
 
       return (

@@ -5,6 +5,7 @@ import { GestionAcademicaPagina } from "./paginas/GestionAcademicaPagina";
 import { modoDemostracionActivo } from './dominio/demostracion';
 import { modoPruebasActivo } from './dominio/pruebasUsabilidad';
 import { DockPruebasUsabilidad } from './componentes/pruebas/DockPruebasUsabilidad';
+import { ResultadosEvaluacionPagina } from './paginas/ResultadosEvaluacionPagina';
 import { PanelPruebasUsabilidadPagina } from './paginas/PanelPruebasUsabilidadPagina';
 import { esRegreso, alternativaRegreso, destinoInternoSeguro, volverASeccion } from './dominio/navegacion';
 import { CatalogoRecintosPagina } from "./paginas/CatalogoRecintosPagina";
@@ -505,8 +506,17 @@ function ContenidoApp() {
     if (rutaActual === "/recuperar-password") {
       return <AutenticacionPagina view="recuperar" navigate={navegarA} />;
     }
-    if (rutaActual === "/pruebas/panel") {
-      return <PanelPruebasUsabilidadPagina navegarA={navegarA} />;
+    if (rutaActual === "/pruebas/panel" || rutaActual === "/pruebas/resultados") {
+      if (usuarioActual?.roles.includes("admin")) {
+        return rutaActual === "/pruebas/resultados"
+          ? <ResultadosEvaluacionPagina navegarA={navegarA} />
+          : <PanelPruebasUsabilidadPagina navegarA={navegarA} />;
+      }
+      return <section className="mx-auto max-w-xl px-5 py-16">
+        <h1 className="text-2xl font-bold">Resultados de evaluación</h1>
+        <p className="mt-3 text-neutral-600">Esta consulta está reservada a Administración.</p>
+        <div className="mt-4"><BotonRegresar destino="Volver a la cartelera" alVolver={() => navegarA("/eventos")} /></div>
+      </section>;
     }
 
     // Ruta por defecto: Cartelera general de eventos
@@ -543,10 +553,11 @@ function ContenidoApp() {
       )}
 
       {/* Modo Pruebas de Usabilidad en Tiempo Real (?pruebas=1) */}
-      {modoPruebas && (
+      {modoPruebas && !rutaActual.startsWith("/pruebas/") && (
         <DockPruebasUsabilidad
           rutaActual={rutaActual}
           rolActivo={rolActivo || "visitante"}
+          puedeVerResultados={usuarioActual?.roles.includes("admin") ?? false}
           navegarA={navegarA}
           alSalir={() => {
             setModoPruebas(false);

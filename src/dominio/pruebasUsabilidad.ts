@@ -174,7 +174,7 @@ export const MISIONES_PRUEBA: MisionPrueba[] = [
       "Entra a 'Mis boletos' y localiza tu reservación vigente.",
       "Prueba descargar el archivo de calendario (.ics) o revisar la opción de cancelación.",
     ],
-    rutaSugerida: "/mis-boletos",
+    rutaSugerida: "/mis-reservaciones",
   },
   {
     id: "m4_verificacion",
@@ -188,7 +188,7 @@ export const MISIONES_PRUEBA: MisionPrueba[] = [
       "Navega a 'Mi expediente' desde tu perfil o menú.",
       "Revisa la lista de requisitos, adjunta tu PDF y envía la solicitud.",
     ],
-    rutaSugerida: "/identidad",
+    rutaSugerida: "/mi-expediente",
   },
 
   // RUTA B: ORGANIZADOR Y STAFF
@@ -260,7 +260,7 @@ export const MISIONES_PRUEBA: MisionPrueba[] = [
       "Entra al escáner de accesos como Staff u Organizador.",
       "Revisa el contador de asistencia en vivo y prueba la captura manual de folio.",
     ],
-    rutaSugerida: "/staff/escaneo",
+    rutaSugerida: "/staff",
   },
 
   // RUTA C: SUBDIRECCIÓN Y ADMINISTRACIÓN

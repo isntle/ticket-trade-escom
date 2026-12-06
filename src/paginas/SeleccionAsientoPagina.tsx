@@ -16,6 +16,7 @@ import { useNotificaciones } from '../contextos/NotificacionesContexto';
 import { MapaAsientos } from '../componentes/asientos/MapaAsientos';
 import { AlertaMensaje } from '../componentes/ui/AlertaMensaje';
 import { EstadoVacio } from '../componentes/ui/EstadoVacio';
+import { VentanaModal } from '../componentes/ui/VentanaModal';
 import { ConfiguracionAsiento, Reservacion } from '../tipos';
 import { obtenerMensaje } from '../dominio/mensajes';
 import { ModalListaEspera } from '../componentes/taquilla/ModalListaEspera';
@@ -43,6 +44,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
     apartarAsiento,
     liberarApartadoAsiento,
     confirmarReservacion,
+    cancelarReservacion,
     unirseAListaDeEspera
   } = useDatos();
 
@@ -96,6 +98,8 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
 
   // CU-MT-04: confirmación de ingreso a la lista de espera
   const [modalEsperaAbierto, setModalEsperaAbierto] = useState(false);
+  const [modalCancelarAbierto, setModalCancelarAbierto] = useState(false);
+  const [cancelandoBoleto, setCancelandoBoleto] = useState(false);
 
   // Recuperar el apartado propio después de recargar o volver a la actividad.
   useEffect(() => {
@@ -192,9 +196,23 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
   }
 
   // Lista de asientos actualmente reservados u ocupados en esta fecha
-  const idsAsientosReservados = disponibilidad.datos?.ocupados ?? listaReservaciones
+  const reservacionConfirmadaUsuario = usuarioActual
+    ? listaReservaciones.find(
+        (r) =>
+          r.idUsuario === usuarioActual.id &&
+          r.idFechaEvento === dateId &&
+          r.estado === 'confirmada',
+      )
+    : undefined;
+  const esSoloVistaAfluencia = Boolean(reservacionConfirmadaUsuario);
+
+  const idsAsientosReservadosBase = disponibilidad.datos?.ocupados ?? listaReservaciones
     .filter((r) => r.idFechaEvento === dateId && r.estado === 'confirmada' && r.idAsiento)
     .map((r) => r.idAsiento!);
+  const idsAsientosReservados =
+    esSoloVistaAfluencia && reservacionConfirmadaUsuario?.idAsiento
+      ? idsAsientosReservadosBase.filter((id) => id !== reservacionConfirmadaUsuario.idAsiento)
+      : idsAsientosReservadosBase;
 
   // Lista de asientos en apartado temporal por otros usuarios
   const idsAsientosApartados = disponibilidad.datos
@@ -320,7 +338,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
     if (resultado.exito) {
       const msg = obtenerMensaje('OK-MT-01', { día: nombreActividad(fecha) });
       mostrarNotificacion(msg.titulo, msg.descripcion, msg.tipo);
-      navigate(evento.visibilidad === 'privado' ? '/mis-reservaciones' : rutaDetalle);
+      navigate('/mis-reservaciones');
     } else {
       if (!apiActiva) {
         liberarApartadoAsiento(reservacionActiva.id);
@@ -370,7 +388,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
       if (confirmacion.exito) {
         const msg = obtenerMensaje('OK-MT-01', { día: nombreActividad(fecha) });
         mostrarNotificacion(msg.titulo, msg.descripcion, msg.tipo);
-        navigate(evento.visibilidad === 'privado' ? '/mis-reservaciones' : rutaDetalle);
+        navigate('/mis-reservaciones');
       } else mostrarFalloConfirmacion(confirmacion);
       return;
     }
@@ -392,7 +410,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
       if (confirmacion.exito) {
         const msg = obtenerMensaje('OK-MT-01', { día: nombreActividad(fecha) });
         mostrarNotificacion(msg.titulo, msg.descripcion, msg.tipo);
-        navigate(evento.visibilidad === 'privado' ? '/mis-reservaciones' : rutaDetalle);
+        navigate('/mis-reservaciones');
       } else {
         mostrarFalloConfirmacion(confirmacion);
       }
@@ -524,10 +542,11 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
               modo="asistente"
               tipoRecinto={recinto?.tipo}
               permitirVip={!apiActiva}
-              idAsientoSeleccionado={asientoSeleccionado?.id}
+              idAsientoSeleccionado={esSoloVistaAfluencia ? reservacionConfirmadaUsuario?.idAsiento : asientoSeleccionado?.id}
               idsAsientosApartados={idsAsientosApartados}
               idsAsientosReservados={idsAsientosReservados}
-              reservaDeshabilitada={confirmando || seleccionEnPausa || cupoAgotado}
+              reservaDeshabilitada={esSoloVistaAfluencia || confirmando || seleccionEnPausa || cupoAgotado}
+              motivoSoloVista={esSoloVistaAfluencia ? 'Ya tienes un boleto confirmado (solo consulta de afluencia)' : undefined}
               alSeleccionarAsiento={asiento => void operar('apartar', () => manejarSeleccionAsiento(asiento))}
               permiteEliminar={recinto?.permiteEliminarAsientos}
             />
@@ -555,14 +574,72 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
               </div>
             )}
 
-            {asientoSeleccionado || esSinMapa ? (
+            {esSoloVistaAfluencia && reservacionConfirmadaUsuario ? (
+              <div className="space-y-4 text-xs">
+                <div className="p-3.5 rounded-xl bg-[#7a132b]/8 border border-[#7a132b]/25">
+                  <div className="text-[11px] font-semibold text-[#7a132b]">
+                    Tu lugar confirmado
+                  </div>
+                  <div className="text-xl font-bold font-mono text-[#7a132b] mt-0.5">
+                    {esSinMapa
+                      ? 'Cupo General'
+                      : (() => {
+                          const propio = asientosMapa?.find((a) => a.id === reservacionConfirmadaUsuario.idAsiento);
+                          if (recinto?.tipo === 'laboratorio') {
+                            return `Estación ${propio?.etiqueta || reservacionConfirmadaUsuario.etiquetaAsiento || 'asignada'}`;
+                          }
+                          return propio
+                            ? `Fila ${propio.fila}, Butaca ${propio.numero}`
+                            : reservacionConfirmadaUsuario.etiquetaAsiento || 'Lugar asignado';
+                        })()}
+                  </div>
+                  <p className="text-[11px] text-neutral-600 mt-1.5 leading-relaxed">
+                    Estás consultando la afluencia en tiempo real. Tu lugar aparece resaltado y los demás lugares permanecen bloqueados mientras tu boleto siga activo.
+                  </p>
+                </div>
+
+                {!seleccionEnPausa && disponibilidad.datos && (
+                  <div className="flex justify-between border-t border-neutral-100 pt-3 text-neutral-600">
+                    <span>Lugares libres en la sala:</span>
+                    <span className="font-bold text-neutral-900">{disponibilidad.datos.disponibles}</span>
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/mis-reservaciones')}
+                    className="w-full py-2.5 bg-[#7a132b] hover:bg-[#630f23] text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <Ticket className="w-4 h-4" />
+                    <span>Ver mi boleto / QR</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancelandoBoleto}
+                    onClick={() => setModalCancelarAbierto(true)}
+                    className="w-full py-2.5 bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  >
+                    Cancelar boleto para elegir otro lugar
+                  </button>
+                </div>
+              </div>
+            ) : asientoSeleccionado || esSinMapa ? (
               <div className="space-y-4 text-xs">
                 <div className="p-3.5 rounded-xl bg-[#7a132b]/5 border border-[#7a132b]/20">
                   <div className="text-[11px] text-neutral-500">
-                    {esSinMapa ? 'Tipo de Acceso' : 'Asiento Seleccionado'}
+                    {esSinMapa
+                      ? 'Tipo de Acceso'
+                      : recinto?.tipo === 'laboratorio'
+                        ? 'Estación Seleccionada'
+                        : 'Asiento Seleccionado'}
                   </div>
                   <div className="text-xl font-bold font-mono text-[#7a132b] mt-0.5">
-                    {esSinMapa ? 'Cupo General' : `Fila ${asientoSeleccionado?.fila}, Butaca ${asientoSeleccionado?.numero}`}
+                    {esSinMapa
+                      ? 'Cupo General'
+                      : recinto?.tipo === 'laboratorio'
+                        ? `Estación ${asientoSeleccionado?.etiqueta || `PC${asientoSeleccionado?.numero}`}`
+                        : `Fila ${asientoSeleccionado?.fila}, Butaca ${asientoSeleccionado?.numero}`}
                   </div>
                   <div className="text-[11px] text-neutral-600 mt-1 capitalize">
                     Categoría: <span className="font-semibold">{esSinMapa ? 'General' : asientoSeleccionado?.categoria}</span>
@@ -607,6 +684,69 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
           </div>
         </div>
       </div>
+
+      {/* Modal de confirmación para cancelar boleto y liberar lugar */}
+      <VentanaModal
+        estaAbierto={modalCancelarAbierto && Boolean(reservacionConfirmadaUsuario)}
+        titulo="Cancelar tu boleto"
+        subtitulo={evento.titulo}
+        anchoMaximo="md"
+        alCerrar={() => {
+          if (!cancelandoBoleto) setModalCancelarAbierto(false);
+        }}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-neutral-600 leading-relaxed">
+            Al confirmar, tu lugar actual quedará libre de inmediato y podrás seleccionar otro asiento disponible en el mapa.
+          </p>
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-neutral-100">
+            <button
+              type="button"
+              disabled={cancelandoBoleto}
+              onClick={() => setModalCancelarAbierto(false)}
+              className="rounded-xl border border-neutral-200 px-4 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+            >
+              Conservar boleto
+            </button>
+            <button
+              type="button"
+              disabled={cancelandoBoleto}
+              onClick={async () => {
+                if (!reservacionConfirmadaUsuario || !usuarioActual) return;
+                setCancelandoBoleto(true);
+                try {
+                  const res = await cancelarReservacion(
+                    reservacionConfirmadaUsuario.id,
+                    usuarioActual.id,
+                    'Cancelación voluntaria para cambiar de lugar',
+                  );
+                  if (!res.exito) {
+                    setAvisoReserva({
+                      titulo: 'No fue posible cancelar tu boleto',
+                      mensaje: res.error || 'Revisa el plazo de cancelación o inténtalo de nuevo.',
+                    });
+                  } else {
+                    setAsientoSeleccionado(null);
+                    setReservacionActiva(null);
+                    mostrarNotificacion(
+                      'Boleto cancelado',
+                      'Tu lugar se liberó. Ahora puedes seleccionar otro asiento disponible.',
+                      'exito',
+                    );
+                    disponibilidad.reconsultar();
+                  }
+                } finally {
+                  setCancelandoBoleto(false);
+                  setModalCancelarAbierto(false);
+                }
+              }}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            >
+              {cancelandoBoleto ? 'Cancelando…' : 'Sí, cancelar boleto'}
+            </button>
+          </div>
+        </div>
+      </VentanaModal>
     </div>
   );
 };

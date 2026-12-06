@@ -201,6 +201,7 @@ export const AdministracionUsuariosPagina: React.FC<
           { ruta: "/admin/expedientes", etiqueta: "Revisar expedientes" },
           { ruta: "/admin/jefaturas", etiqueta: "Jefaturas de academia y periodos" },
           { ruta: "/admin/staff", etiqueta: "Asignar personal de acceso" },
+          { ruta: "/pruebas/resultados", etiqueta: "Resultados de evaluación" },
         ].map(({ ruta, etiqueta }) => (
           <button key={ruta} type="button" onClick={() => navigate(ruta)}
             className="rounded-xl border border-neutral-200 bg-white p-3 text-left font-semibold hover:border-[#7a132b] hover:bg-[#7a132b]/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a132b]">

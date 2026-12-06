@@ -42,7 +42,7 @@ export function guardarSesionActivaLocal(sesion: SesionPruebaUsabilidad | null) 
   } catch {}
 }
 
-export async function guardarSesionPrueba(sesion: SesionPruebaUsabilidad): Promise<void> {
+export async function guardarSesionPrueba(sesion: SesionPruebaUsabilidad): Promise<"servidor" | "local"> {
   // Siempre guarda localmente primero para cero pérdida de datos
   const actuales = leerLocal();
   const idx = actuales.findIndex((s) => s.id === sesion.id);
@@ -54,43 +54,29 @@ export async function guardarSesionPrueba(sesion: SesionPruebaUsabilidad): Promi
   // Si el backend está activo, sincroniza en PostgreSQL
   if (apiActiva) {
     try {
-      await fetch("/api/pruebas/sesiones", {
+      const respuesta = await fetch("/api/pruebas/sesiones", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify(sesion),
       });
+      if (respuesta.ok) return "servidor";
     } catch {
-      // Queda respaldado en localStorage
+      // Queda respaldado en localStorage.
     }
   }
+  return "local";
 }
 
 export async function listarSesionesPrueba(): Promise<{
   sesiones: SesionPruebaUsabilidad[];
   origen: "servidor" | "local";
 }> {
-  const locales = leerLocal();
-  if (apiActiva) {
-    try {
-      const res = await fetch("/api/pruebas/sesiones", { credentials: "same-origin" });
-      if (res.ok) {
-        const json = await res.json();
-        const remotas = (json?.datos || []) as SesionPruebaUsabilidad[];
-        // Mezcla con cualquier sesión local no sincronizada aún
-        const mapa = new Map<string, SesionPruebaUsabilidad>();
-        for (const s of locales) mapa.set(s.id, s);
-        for (const s of remotas) mapa.set(s.id, s);
-        const combinadas = [...mapa.values()].sort((a, b) =>
-          String(b.iniciadaEn || "").localeCompare(String(a.iniciadaEn || "")),
-        );
-        return { sesiones: combinadas, origen: "servidor" };
-      }
-    } catch {
-      // Fallback a local
-    }
-  }
-  return { sesiones: locales, origen: "local" };
+  if (!apiActiva) return { sesiones: leerLocal(), origen: "local" };
+  const res = await fetch("/api/pruebas/sesiones", { credentials: "same-origin", cache: "no-store" });
+  if (!res.ok) throw new Error("No se pudieron consultar las evaluaciones del servidor.");
+  const json = await res.json();
+  return { sesiones: json.datos, origen: "servidor" };
 }
 
 export async function eliminarSesionPrueba(id: string): Promise<void> {
@@ -103,6 +89,22 @@ export async function eliminarSesionPrueba(id: string): Promise<void> {
         credentials: "same-origin",
       });
     } catch {}
+  }
+}
+
+export async function descartarSesionPrueba(id: string): Promise<boolean> {
+  escribirLocal(leerLocal().filter(s => s.id !== id));
+  if (!apiActiva) return true;
+  try {
+    const respuesta = await fetch("/api/pruebas/sesiones", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ id, descartar: true }),
+    });
+    return respuesta.ok;
+  } catch {
+    return false;
   }
 }
 

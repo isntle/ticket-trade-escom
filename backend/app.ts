@@ -98,9 +98,14 @@ app.use((err: any, _req: Request, res: Response, _next: any) => {
   const codigo = vinculacionParticipante ? "PARTICIPACION_NO_HABILITADA"
     : err.estado ? err.codigo || (estado === 409 ? "CONFLICTO" : "OPERACION_INVALIDA")
     : estado === 500 ? "ERROR_SERVIDOR" : "SOLICITUD_RECHAZADA";
+  const mensajeReglaBd =
+    err.code === "23514" && typeof err.message === "string" && /^TT\d+:\s*/i.test(err.message)
+      ? err.message.replace(/^TT\d+:\s*/i, "").trim()
+      : "";
   const mensaje = vinculacionParticipante
     ? "La participación todavía no está habilitada para esta cuenta. Contacta al equipo de Ticket Trade."
     : err.estado ? err.message
+    : mensajeReglaBd ? mensajeReglaBd
     : estado === 500 ? "Ticket Trade no pudo procesar la solicitud. Vuelve a intentarlo en un momento."
     : estado === 413 ? "El archivo o la solicitud supera el tamaño permitido. Reduce su tamaño y vuelve a enviarlo."
     : estado === 400 ? "El servidor recibió una solicitud incompleta. Vuelve a abrir la pantalla e inténtalo de nuevo."
