@@ -123,14 +123,22 @@ test(
         token: registro.codigoPrueba,
       }),
     );
+    const reconfirmacion = await pedir("/api/auth/confirmar-correo", {
+      token: registro.codigoPrueba,
+    });
+    assert.equal(
+      reconfirmacion.status,
+      200,
+      "Reconfirmar una cuenta ya activa responde de forma idempotente",
+    );
     assert.equal(
       (
         await pedir("/api/auth/confirmar-correo", {
-          token: registro.codigoPrueba,
+          token: "f".repeat(64),
         })
       ).status,
       422,
-      "Código de un solo uso",
+      "Rechaza tokens inexistentes",
     );
     assert.equal(
       (

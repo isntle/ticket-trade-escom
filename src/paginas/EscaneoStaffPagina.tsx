@@ -4,6 +4,7 @@ import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { useEscaneosPendientes } from "../contextos/useEscaneosPendientes";
 import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 import { inicioEnMexico } from "../dominio/solicitudes";
+import { afectaBloqueo } from "../dominio/bloqueos";
 import { apiActiva } from "../servicios/modoDatos";
 import { ordenarEventosOrganizador } from "../dominio/filtrosOrganizador";
 import type { Evento, FechaEvento } from "../tipos";
@@ -141,13 +142,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
     if (fechaSeleccionada.cancelada || eventoSeleccionado.estado === 'cancelado') return { disponible: false, etiqueta: 'Actividad cancelada', detalle: 'El registro de entradas está cerrado.' };
     if (eventoSeleccionado.estado === 'finalizado') return { disponible: false, etiqueta: 'Evento finalizado', detalle: 'El registro de entradas está cerrado.' };
     if (eventoSeleccionado.estado === 'configuracion' || eventoSeleccionado.estado === 'borrador') return { disponible: false, etiqueta: 'Evento sin publicar', detalle: 'El lector se habilita cuando se publica el evento y abre el acceso.' };
-    const bloqueo = listaBloqueos.find((elemento) => {
-      const aplicaRecinto = elemento.idRecinto === fechaSeleccionada.idRecinto || elemento.idRecinto === 'todos' || Boolean(elemento.idsRecintos?.includes(fechaSeleccionada.idRecinto));
-      if (!aplicaRecinto || fechaSeleccionada.fecha < elemento.fechaInicio) return false;
-      if (elemento.esIndefinido) return true;
-      const finBloqueo = elemento.fechaFin || elemento.fechaInicio;
-      return fechaSeleccionada.fecha <= finBloqueo && fechaSeleccionada.horaInicio < (elemento.horaFin || '23:59') && fechaSeleccionada.horaFin > (elemento.horaInicio || '00:00');
-    });
+    const bloqueo = listaBloqueos.find((elemento) => afectaBloqueo(elemento, fechaSeleccionada));
     if (bloqueo || fechaSeleccionada.suspendida) return { disponible: false, etiqueta: 'Actividad suspendida', detalle: bloqueo?.titulo || 'El registro de entradas está cerrado.' };
     const inicio = inicioEnMexico(fechaSeleccionada.fecha,fechaSeleccionada.horaInicio);
     const fin = inicioEnMexico(fechaSeleccionada.fecha,fechaSeleccionada.horaFin);
@@ -208,7 +203,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
 
   const ejecutarEscaneo = async (codigoAProcesar: string, validarFormatoManual = false) => {
     if (!codigoAProcesar.trim() || validacionEnCurso.current) return;
-    if (!/^(?:TT-[A-F0-9]{32}|[A-F0-9]{64}|[A-F0-9]{16})$/i.test(codigoAProcesar.trim())) {
+    if (!/^(?:TT-(?:[A-F0-9]{32}|[A-Z0-9]+(?:-[A-Z0-9]+)+)|[A-F0-9]{64}|[A-F0-9]{16}|(?:QR|MAN)-[A-Z0-9-]+)$/i.test(codigoAProcesar.trim())) {
       reproducirFeedbackCheckin('rechazo', sonidoActivo);
       setUltimoResultado({ exito: false, resultado: 'codigo_no_reconocido', mensaje: 'Código no reconocido. Verifica que sea el identificador completo del boleto Ticket Trade.' });
       return;
@@ -302,7 +297,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
   const alVolver = () => navigate(volverASeccion('/eventos'));
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
       {faseControl === 'seleccion' && <BotonRegresar destino="Volver a la cartelera" alVolver={alVolver} />}
       <EncabezadoPagina titulo="Control de acceso"
         descripcion={faseControl === 'seleccion' && eventosPermitidos.length ? 'Elige la actividad en la que registrarás entradas.' : undefined}
@@ -328,7 +323,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
                   <select value={idEventoSeleccionado} onChange={e => {
                     setEventoActivoId(e.target.value);
                     setFechaActivaId('');
-                  }} className="mt-2 block min-h-11 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm">
+                  }} className="mt-2 block min-h-11 w-full max-w-full min-w-0 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm">
                     {eventosPermitidos.map(ev => <option key={ev.id} value={ev.id}>{ev.titulo}</option>)}
                   </select>
                 </label> : <h2 className="text-lg font-bold text-neutral-900">{eventoSeleccionado.titulo}</h2>}
@@ -369,12 +364,12 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
           ) : (
             <>
               <section className="mb-5 flex flex-col gap-3 border-b border-neutral-200 pb-4 sm:flex-row sm:items-end sm:justify-between" aria-label="Actividad en control">
-                <div>
-                  <p className="text-sm font-medium text-neutral-600">{eventoSeleccionado.titulo}</p>
-                  <h2 className="mt-1 text-xl font-bold leading-snug text-neutral-900">{nombreActividadSeleccionada}</h2>
-                  <p className="mt-1 text-sm text-neutral-600">{resumenActividad}</p>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-neutral-600 break-words">{eventoSeleccionado.titulo}</p>
+                  <h2 className="mt-1 text-lg sm:text-xl font-bold leading-snug text-neutral-900 break-words">{nombreActividadSeleccionada}</h2>
+                  <p className="mt-1 text-sm text-neutral-600 break-words">{resumenActividad}</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-bold tabular-nums text-neutral-900">
                     <Users size={15} className="text-[#7a132b]" aria-hidden="true" />
                     Ingresados: {totalIngresados} / {totalEmitidos} ({porcentajeIngreso}%)
@@ -395,7 +390,7 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
 
               <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.6fr)]">
                 {ultimoResultado ? (
-                  <section aria-label="Resultado de validación" className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6">
+                  <section aria-label="Resultado de validación" className="min-w-0 break-words rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6">
                     <div className="flex items-start gap-3" role="status">
                       {ultimoResultado.exito
                         ? <CheckCircle className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700" aria-hidden="true" />
@@ -451,13 +446,13 @@ export const EscaneoStaffPagina: React.FC<PropiedadesEscaneoStaff> = ({ navigate
                     void ejecutarEscaneo(codigoIngresado, true);
                   }}>
                     <label htmlFor="codigo-boleto-staff" className="block font-semibold text-neutral-900">Código de boleto</label>
-                    <input id="codigo-boleto-staff" type="text" required minLength={16} maxLength={64}
+                    <input id="codigo-boleto-staff" type="text" required minLength={6} maxLength={64}
                       value={codigoIngresado} disabled={validando || abriendoCamara || Boolean(ultimoResultado) || !estadoActividad.disponible}
                       onChange={e => setCodigoIngresado(e.target.value)} autoComplete="off" spellCheck={false}
                       className="block min-h-11 w-full rounded-xl border border-neutral-300 px-3 py-2 font-mono text-base disabled:bg-neutral-100" />
                     <button type="submit" aria-busy={validando}
                       disabled={validando || abriendoCamara || Boolean(ultimoResultado) || !estadoActividad.disponible || !codigoIngresado.trim() || segundosRestantesManual > 0}
-                      className={botonSecundario}>{validando ? 'Validando…' : 'Validar código'}</button>
+                      className={`${botonSecundario} w-full sm:w-auto`}>{validando ? 'Validando…' : 'Validar código'}</button>
                     {segundosRestantesManual > 0 && <p role="status" className="text-sm text-neutral-700">Puedes volver a capturar un código en {segundosRestantesManual} s.</p>}
                   </form>
                 </aside>

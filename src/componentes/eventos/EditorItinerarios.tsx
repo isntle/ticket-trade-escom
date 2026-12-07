@@ -51,6 +51,13 @@ function ItemVistaItinerario({ itinerario, eventoConEnlace }: { itinerario: Itin
   const [estado, setEstado] = useState<'cargando' | 'listo' | 'error'>('cargando');
   const [intentos, setIntentos] = useState(0);
   const imagen = useImagenEvento(itinerario.urlImagen, eventoConEnlace, intentos);
+  const urlEfectiva =
+    imagen.url &&
+    intentos > 0 &&
+    !imagen.url.startsWith('blob:') &&
+    !imagen.url.startsWith('data:')
+      ? `${imagen.url}${imagen.url.includes('?') ? '&' : '?'}reintento=${intentos}`
+      : imagen.url;
 
   return (
       <div className="mt-4 flex flex-col gap-3">
@@ -80,9 +87,14 @@ function ItemVistaItinerario({ itinerario, eventoConEnlace }: { itinerario: Itin
         )}
 
         {/* IMAGEN: Maneja los eventos onLoad y onError de HTML nativo */}
-        {imagen.url && <img
+        {urlEfectiva && <img
           key={`${itinerario.urlImagen}-${intentos}`}
-          src={imagen.url}
+          ref={(el) => {
+            if (el?.complete && estado === 'cargando') {
+              setEstado(el.naturalWidth > 0 ? 'listo' : 'error');
+            }
+          }}
+          src={urlEfectiva}
           alt={`Itinerario del ${itinerario.fecha}`}
           onLoad={() => setEstado('listo')}
           onError={() => setEstado('error')}
@@ -92,9 +104,9 @@ function ItemVistaItinerario({ itinerario, eventoConEnlace }: { itinerario: Itin
         />}
 
         {/* ENLACE DE DESCARGA: Solo se muestra si el estado es 'listo' */}
-        {imagen.url && estado === 'listo' && (
+        {urlEfectiva && estado === 'listo' && (
           <a
-            href={imagen.url}
+            href={urlEfectiva}
             download={itinerario.nombreArchivo}
             className="inline-block text-sm font-semibold text-[#7a132b] underline"
           >
@@ -107,6 +119,7 @@ function ItemVistaItinerario({ itinerario, eventoConEnlace }: { itinerario: Itin
 
 // Componente principal actualizado que delega el renderizado al subcomponente
 export function VistaItinerarios({ itinerarios, eventoConEnlace }: { itinerarios?: ItinerarioDia[]; eventoConEnlace?: string }) {
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
   if (!itinerarios?.length) return null;
   return (
     <section className="space-y-4">
@@ -114,9 +127,19 @@ export function VistaItinerarios({ itinerarios, eventoConEnlace }: { itinerarios
       {[...itinerarios]
         .sort((a, b) => a.fecha.localeCompare(b.fecha))
         .map((i) => (
-          <details key={i.fecha} className="rounded-xl bg-neutral-50 p-4">
+          <details
+            key={i.fecha}
+            onToggle={(e) => {
+              if (e.currentTarget.open) {
+                setAbiertos((prev) => (prev[i.fecha] ? prev : { ...prev, [i.fecha]: true }));
+              }
+            }}
+            className="rounded-xl bg-neutral-50 p-4"
+          >
             <summary className="cursor-pointer font-semibold">Ver itinerario del {i.fecha}</summary>
-            <ItemVistaItinerario key={i.urlImagen} itinerario={i} eventoConEnlace={eventoConEnlace} />
+            {abiertos[i.fecha] && (
+              <ItemVistaItinerario key={i.urlImagen} itinerario={i} eventoConEnlace={eventoConEnlace} />
+            )}
           </details>
         ))}
     </section>

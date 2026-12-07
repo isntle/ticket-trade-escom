@@ -1,14 +1,19 @@
 import type { PoolClient } from 'pg';
-import { conTransaccion } from '../../bd/pool.js';
+import { conTransaccion, modoBaseDatos } from '../../bd/pool.js';
 import { fallo } from '../../comun/http.js';
 import { validarCalendario, vencimientoRevision, type CalendarioRevision } from '../../../src/dominio/calendarioRevision.js';
 
+const configuracionLista = new Set<string>();
+
 async function configuracionInstalada(c: PoolClient): Promise<boolean> {
+  const modo = modoBaseDatos();
+  if (configuracionLista.has(modo)) return true;
   const { rows: [estado] } = await c.query<{ instalada: boolean }>(`
     SELECT to_regclass('infra.calendario_revision') IS NOT NULL
       AND to_regclass('infra.plazo_revision') IS NOT NULL
       AND to_regclass('infra.bloqueo_detalle') IS NOT NULL AS instalada
   `);
+  if (estado.instalada) configuracionLista.add(modo);
   return estado.instalada;
 }
 

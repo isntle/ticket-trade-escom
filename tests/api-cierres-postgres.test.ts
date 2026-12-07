@@ -157,7 +157,7 @@ test(
     assert.equal((await pedir("/api/estado/bitacora?modulo=acceso", undefined, cookieSub)).status, 200);
 
     // 3. Emitir boleto especial y verificar que encola y genera correo con QR + .ics (RF-73)
-    const actFutura = (
+    let actFutura = (
       await pool.query(
         `SELECT a.id_actividad::text id, a.id_evento::text evento, a.fecha, a.hora_inicio, a.hora_fin
            FROM ticket_trade."Actividad" a
@@ -169,18 +169,40 @@ test(
             AND ee.nombre = 'Publicado'
             AND ea.nombre = 'Programada'
             AND ta.nombre = 'Reservación con lugar asignado'
-            AND (a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City' > now() + interval '48 hours'
-          ORDER BY a.id_actividad ASC
+            AND NOT EXISTS (
+              SELECT 1 FROM ticket_trade."ItinerarioDia" it
+               WHERE it.id_evento = a.id_evento AND it.fecha = a.fecha
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM ticket_trade."Apartado" ap
+              JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo)
+              WHERE cp.id_actividad = a.id_actividad AND ap.id_cuenta = 1004
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM ticket_trade."Reservacion" r
+              JOIN ticket_trade."BoletoEvento" b USING(id_boleto_evento)
+              JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo)
+              WHERE cp.id_actividad = a.id_actividad AND b.id_cuenta = 1004
+            )
+          ORDER BY ((a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City' > now() + interval '48 hours') DESC,
+                   a.id_actividad ASC
           LIMIT 1`,
       )
     ).rows[0];
-    assert.ok(actFutura, "Debe existir una actividad publicada futura del organizador 1003");
+    assert.ok(actFutura, "Debe existir una actividad publicada del organizador 1003");
     actRestaurar = {
       id: actFutura.id,
       fecha: actFutura.fecha,
       hora_inicio: actFutura.hora_inicio,
       hora_fin: actFutura.hora_fin,
     };
+    await pool.query(
+      `UPDATE ticket_trade."Actividad"
+          SET fecha = ((now() AT TIME ZONE 'America/Mexico_City')::date + 5)
+        WHERE id_actividad = $1
+          AND (fecha + hora_inicio) AT TIME ZONE 'America/Mexico_City' <= now() + interval '48 hours'`,
+      [actFutura.id],
+    );
 
     process.env.TT_CORREO_ACTIVO = "1";
     process.env.TT_CORREO_CLAVE = crypto.randomBytes(32).toString("base64");
@@ -237,8 +259,8 @@ test(
     await pool.query(
       `UPDATE ticket_trade."Actividad"
           SET fecha = (now() AT TIME ZONE 'America/Mexico_City')::date,
-              hora_inicio = ((now() + interval '5 minutes') AT TIME ZONE 'America/Mexico_City')::time,
-              hora_fin = ((now() + interval '65 minutes') AT TIME ZONE 'America/Mexico_City')::time
+              hora_inicio = GREATEST(time '07:00', LEAST(((now() + interval '5 minutes') AT TIME ZONE 'America/Mexico_City')::time, time '20:45')),
+              hora_fin = LEAST(GREATEST(time '07:30', ((now() + interval '65 minutes') AT TIME ZONE 'America/Mexico_City')::time), time '21:00')
         WHERE id_actividad = $1`,
       [actFutura.id],
     );
@@ -277,11 +299,32 @@ test(
     assert.equal((await bloqueoManual.json()).error.codigo, "LIMITE_CAPTURA_MANUAL");
 
     // 5. Cancelación voluntaria con menos de 24h debe ser rechazada por el servidor (RF-72 / BR-41)
+    // Despeja actividades sembradas en el mismo recinto/día de prueba para que el traslado a +2h no choque con TT020 a ninguna hora del día.
     await pool.query(
       `UPDATE ticket_trade."Actividad"
-          SET fecha = ((now() + interval '6 hours') AT TIME ZONE 'America/Mexico_City')::date,
-              hora_inicio = ((now() + interval '6 hours') AT TIME ZONE 'America/Mexico_City')::time,
-              hora_fin = ((now() + interval '7 hours') AT TIME ZONE 'America/Mexico_City')::time
+          SET id_estado_actividad = (SELECT id_estado_actividad FROM ticket_trade."EstadoActividad" WHERE nombre = 'Cancelada')
+        WHERE id_actividad <> $1
+          AND id_recinto = (SELECT id_recinto FROM ticket_trade."Actividad" WHERE id_actividad = $1)
+          AND fecha IN ((now() AT TIME ZONE 'America/Mexico_City')::date, ((now() AT TIME ZONE 'America/Mexico_City')::date + 1))`,
+      [actFutura.id],
+    );
+    await pool.query(
+      `UPDATE ticket_trade."Actividad"
+          SET fecha = CASE
+                WHEN ((now() + interval '2 hours') AT TIME ZONE 'America/Mexico_City')::time BETWEEN time '07:00' AND time '19:30'
+                  THEN (now() AT TIME ZONE 'America/Mexico_City')::date
+                ELSE ((now() AT TIME ZONE 'America/Mexico_City')::date + 1)
+              END,
+              hora_inicio = CASE
+                WHEN ((now() + interval '2 hours') AT TIME ZONE 'America/Mexico_City')::time BETWEEN time '07:00' AND time '19:30'
+                  THEN ((now() + interval '2 hours') AT TIME ZONE 'America/Mexico_City')::time
+                ELSE time '09:00'
+              END,
+              hora_fin = CASE
+                WHEN ((now() + interval '2 hours') AT TIME ZONE 'America/Mexico_City')::time BETWEEN time '07:00' AND time '19:30'
+                  THEN ((now() + interval '3 hours') AT TIME ZONE 'America/Mexico_City')::time
+                ELSE time '10:00'
+              END
         WHERE id_actividad = $1`,
       [actFutura.id],
     );

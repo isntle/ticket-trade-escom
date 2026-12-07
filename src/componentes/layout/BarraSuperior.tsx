@@ -136,6 +136,9 @@ export const BarraSuperior: React.FC<{
     ...(estaAutenticado && rolActivo === "asistente"
       ? [{ nombre: "Mis solicitudes", ruta: "/mis-solicitudes" }]
       : []),
+    ...(estaAutenticado && rolActivo !== "staff" && usuarioActual?.roles.includes("staff")
+      ? [{ nombre: "Control de acceso", ruta: "/staff" }]
+      : []),
   ];
   const activo = (ruta: string) =>
     ruta === "/eventos"

@@ -167,7 +167,7 @@ routerOrganizacion.post("/solicitudes", async (req, res, next) => {
           b.descripcionEvento.trim(),
           (typeof b.correoContacto === "string" && b.correoContacto.trim()) || u.correo,
           (typeof b.telefonoContacto === "string" && b.telefonoContacto.trim()) || "Sin teléfono registrado",
-          b.categoria || null,
+          b.categoria || "Otro",
           b.visibilidad === "privado" ? "Privado" : "Público",
           b.idArchivoCartel || null,
           b.visibilidad === "privado"
@@ -201,7 +201,13 @@ routerOrganizacion.post("/solicitudes", async (req, res, next) => {
           if (!fechaValida) {
             throw Object.assign(new Error("Cada itinerario debe corresponder a un día del evento."), { estado: 422 });
           }
-          await comprobarArchivo(c, i.idArchivo, u.id, ["image/jpeg", "image/png"]);
+          const semillaItin = await c.query(
+            `SELECT 1 FROM ticket_trade."Archivo" WHERE id_archivo=$1 AND clave_almacenamiento LIKE '/imagenes/eventos/%'`,
+            [i.idArchivo],
+          );
+          if (!semillaItin.rowCount) {
+            await comprobarArchivo(c, i.idArchivo, u.id, ["image/jpeg", "image/png"]);
+          }
           await c.query(
             'INSERT INTO ticket_trade."ItinerarioDia"(id_evento,fecha,id_archivo) VALUES($1,$2,$3)',
             [id, i.fecha, i.idArchivo],
@@ -323,6 +329,24 @@ routerOrganizacion.post(
             { estado: 409 },
           );
         if (decision === "Aprobada") {
+          const pasadas = await c.query(
+            `SELECT 1
+             FROM ticket_trade."Actividad" a
+             JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad)
+             WHERE a.id_evento=$1
+               AND ea.nombre <> 'Cancelada'
+               AND ((a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City') <= CURRENT_TIMESTAMP
+             LIMIT 1`,
+            [s.id_evento],
+          );
+          if (pasadas.rowCount) {
+            throw Object.assign(
+              new Error(
+                "No se puede aprobar una solicitud con actividades pasadas o ya iniciadas.",
+              ),
+              { estado: 409 },
+            );
+          }
           const disponibilidad = await revisarEventoServidor(c, res.locals.usuario, s.id_evento.toString());
           exigirPropuestaSinCruces(disponibilidad, true);
           // La distribución usa los lugares físicos del recinto del modelo ER.
@@ -431,15 +455,26 @@ routerOrganizacion.patch(
       if (revision) exigirPropuestaSinCruces(revision);
       if (!["publico", "privado"].includes(b.visibilidad))
         fallo("El modelo admite visibilidad pública o privada.");
-      if (b.idArchivoCartel)
-        await comprobarArchivo(c, b.idArchivoCartel, u.id, [
-          "image/jpeg",
-          "image/png",
-        ]);
+      if (b.idArchivoCartel) {
+        const validoExistente = await c.query(
+          `SELECT 1 FROM ticket_trade."Archivo" a
+           WHERE a.id_archivo=$1
+             AND (a.clave_almacenamiento LIKE '/imagenes/eventos/%'
+               OR EXISTS(SELECT 1 FROM ticket_trade."Evento" e WHERE e.id_evento=$2 AND e.id_archivo_cartel=a.id_archivo))`,
+          [b.idArchivoCartel, s.evento],
+        );
+        if (!validoExistente.rowCount) {
+          await comprobarArchivo(c, b.idArchivoCartel, u.id, [
+            "image/jpeg",
+            "image/png",
+          ]);
+        }
+      }
       await c.query(
         `UPDATE ticket_trade."Evento" SET titulo=$2,descripcion=$3,correo_contacto=$4,telefono_contacto=$5,
    id_categoria_evento=(SELECT id_categoria_evento FROM ticket_trade."CategoriaEvento" WHERE nombre=$6),
-   id_visibilidad_evento=(SELECT id_visibilidad_evento FROM ticket_trade."VisibilidadEvento" WHERE nombre=$7),id_archivo_cartel=$8,
+   id_visibilidad_evento=(SELECT id_visibilidad_evento FROM ticket_trade."VisibilidadEvento" WHERE nombre=$7),
+   id_archivo_cartel=CASE WHEN $10::boolean THEN $8 ELSE id_archivo_cartel END,
    token_enlace_privado=CASE WHEN $7='Privado' THEN coalesce(token_enlace_privado,$9) ELSE NULL END WHERE id_evento=$1`,
         [
           s.evento,
@@ -451,16 +486,21 @@ routerOrganizacion.patch(
           b.visibilidad === "privado" ? "Privado" : "Público",
           b.idArchivoCartel || null,
           crypto.randomBytes(24).toString("hex"),
+          b.idArchivoCartel !== undefined,
         ],
       );
       const conservar: string[] = [];
       for (const a of b.fechasSolicitadas) {
         if (
+          !a ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(a.fecha) ||
+          !/^\d{2}:\d{2}$/.test(a.horaInicio) ||
+          !/^\d{2}:\d{2}$/.test(a.horaFin) ||
           !accesos[a.modalidadAsistencia] ||
           !Number.isInteger(a.asistenciaEstimada) ||
           a.asistenciaEstimada < 1
         )
-          fallo("Revisa el acceso y aforo de las actividades.");
+          fallo("Revisa fecha, horario, acceso y aforo de las actividades.");
         const valores = [
           s.evento,
           a.nombreActividad || b.tituloEvento,
@@ -496,6 +536,10 @@ routerOrganizacion.patch(
         }
       }
       await c.query(
+        'DELETE FROM ticket_trade."LugarActividad" WHERE id_actividad IN (SELECT id_actividad FROM ticket_trade."Actividad" WHERE id_evento=$1 AND NOT(id_actividad=ANY($2::bigint[])))',
+        [s.evento, conservar],
+      );
+      await c.query(
         'DELETE FROM ticket_trade."Actividad" WHERE id_evento=$1 AND NOT(id_actividad=ANY($2::bigint[]))',
         [s.evento, conservar],
       );
@@ -513,7 +557,10 @@ routerOrganizacion.patch(
           if (!fechaValida)
             fallo("Cada itinerario debe corresponder a un día del evento.");
           const propio = await c.query(
-            'SELECT 1 FROM ticket_trade."ItinerarioDia" WHERE id_evento=$1 AND id_archivo=$2',
+            `SELECT 1 FROM ticket_trade."Archivo" a
+             WHERE a.id_archivo=$2
+               AND (a.clave_almacenamiento LIKE '/imagenes/eventos/%'
+                 OR EXISTS(SELECT 1 FROM ticket_trade."ItinerarioDia" i WHERE i.id_evento=$1 AND i.id_archivo=a.id_archivo))`,
             [s.evento, i.idArchivo],
           );
           if (!propio.rowCount) {

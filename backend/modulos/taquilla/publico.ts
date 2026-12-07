@@ -1,8 +1,10 @@
 import type { PoolClient } from "pg";
+import { modoBaseDatos } from "../../bd/pool.js";
 import { fallo } from "../../comun/http.js";
 
 export type PublicoPermitidoCodigo = "todos" | "ipn" | "estudiantes_ipn";
 
+const infraPublicoLista = new Set<string>();
 const SQL_INFRA_PUBLICO = `
 CREATE SCHEMA IF NOT EXISTS infra;
 CREATE TABLE IF NOT EXISTS infra.evento_publico_permitido (
@@ -12,7 +14,15 @@ CREATE TABLE IF NOT EXISTS infra.evento_publico_permitido (
 `;
 
 export async function asegurarInfraPublico(c: Pick<PoolClient, "query">) {
-  await c.query(SQL_INFRA_PUBLICO);
+  const modo = modoBaseDatos();
+  if (infraPublicoLista.has(modo)) return;
+  const { rows: [estado] } = await c.query(
+    "SELECT to_regclass('infra.evento_publico_permitido') IS NOT NULL AS ok",
+  );
+  if (!estado?.ok) {
+    await c.query(SQL_INFRA_PUBLICO);
+  }
+  infraPublicoLista.add(modo);
 }
 
 export async function guardarPublicoPermitido(

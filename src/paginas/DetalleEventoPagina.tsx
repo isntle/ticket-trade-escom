@@ -6,6 +6,7 @@ import { capacidadActividad } from '../dominio/taquilla';
 import { impedimentoActividad, impedimentoParticipante, rutaAccesoConRegreso, rutaDetalleEvento, rutaReservaActividad } from '../dominio/participacionActividad';
 import { useImagenEvento } from '../componentes/eventos/useImagenEvento';
 import { VistaItinerarios } from '../componentes/eventos/EditorItinerarios';
+import { BotonAgregarCalendario } from '../componentes/ui/BotonAgregarCalendario';
 import { volverASeccion } from '../dominio/navegacion';
 import React, { useState } from 'react';
 import {
@@ -48,6 +49,7 @@ export const DetalleEventoPagina: React.FC<PropiedadesDetalleEvento> = ({
     listaEventos,
     listaRecintos,
     listaArreglos,
+    listaReservaciones,
     listaBloqueos,
     listaIntencionesAsistencia,
     registrarIntencionAsistencia,
@@ -109,7 +111,16 @@ export const DetalleEventoPagina: React.FC<PropiedadesDetalleEvento> = ({
     (evento.claveAccesoPrivada && accessKey === evento.claveAccesoPrivada) ||
     usuarioActual?.id === evento.idOrganizador ||
     (usuarioActual?.roles.some(r => r === 'subdireccion' || r === 'admin') ?? false) ||
-    Boolean(usuarioActual?.eventosAsignadosStaff?.includes(evento.id));
+    Boolean(usuarioActual?.eventosAsignadosStaff?.includes(evento.id)) ||
+    Boolean(
+      usuarioActual &&
+        listaReservaciones.some(
+          r =>
+            r.idEvento === evento.id &&
+            r.idUsuario === usuarioActual.id &&
+            r.estado === 'confirmada',
+        ),
+    );
 
   if (esPrivado && !accesoConcedido) {
     return (
@@ -309,6 +320,48 @@ export const DetalleEventoPagina: React.FC<PropiedadesDetalleEvento> = ({
               {[...new Set(evento.fechas.map(f => f.fecha))].sort().map(fechaLegible).join(' · ')}
             </span>
           </div>
+          {(() => {
+            if (!usuarioActual) return null;
+            const actividadesCalendarioUsuario = evento.fechas
+              .filter((f) => {
+                if (f.cancelada) return false;
+                const tieneReserva = listaReservaciones.some(
+                  (r) =>
+                    r.idEvento === evento.id &&
+                    r.idFechaEvento === f.id &&
+                    r.idUsuario === usuarioActual.id &&
+                    r.estado === 'confirmada',
+                );
+                const tieneIntencion = listaIntencionesAsistencia.some(
+                  (i) =>
+                    i.idEvento === evento.id &&
+                    i.idFechaEvento === f.id &&
+                    i.idUsuario === usuarioActual.id,
+                );
+                return tieneReserva || tieneIntencion;
+              })
+              .map((f, idx) => ({
+                uid: `evento-${evento.id}-act-${f.id}`,
+                titulo: evento.titulo,
+                actividad: nombreActividad(f, idx),
+                fecha: f.fecha,
+                horaInicio: f.horaInicio,
+                horaFin: f.horaFin,
+                ubicacion: obtenerNombreRecinto(f.idRecinto),
+                descripcion: f.descripcionActividad || evento.descripcion,
+                url: typeof window !== 'undefined' ? window.location.href : undefined,
+              }));
+            if (!actividadesCalendarioUsuario.length) return null;
+            return (
+              <BotonAgregarCalendario
+                className="ml-auto"
+                alineacion="derecha"
+                etiqueta="Agregar al calendario"
+                nombreArchivo={`ticket-trade-evento-${evento.id}.ics`}
+                eventos={actividadesCalendarioUsuario}
+              />
+            );
+          })()}
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-[#7a132b] shrink-0" />
             <span>
@@ -410,6 +463,15 @@ export const DetalleEventoPagina: React.FC<PropiedadesDetalleEvento> = ({
             const aforo = capacidadActividad(evento, fecha, { recintos: listaRecintos, arreglos: listaArreglos });
             const expandido = diasExpandidos[fecha.id] ?? (indice === 0 || !!fecha.programa);
             
+            const reservacionPropia = usuarioActual
+              ? listaReservaciones.find(
+                  (r) =>
+                    r.idEvento === evento.id &&
+                    r.idFechaEvento === fecha.id &&
+                    r.idUsuario === usuarioActual.id &&
+                    r.estado === 'confirmada',
+                )
+              : undefined;
             const yaRegistrado = usuarioActual
               ? listaIntencionesAsistencia.some(
                   (intencion) =>
@@ -484,9 +546,17 @@ export const DetalleEventoPagina: React.FC<PropiedadesDetalleEvento> = ({
                         <button
                           type="button"
                           onClick={() => navigate(rutaReservaActividad(evento.id, fecha.id, claveAcceso))}
-                          className="px-5 py-2.5 bg-[#7a132b] hover:bg-[#630f23] text-white rounded-xl text-xs font-bold cursor-pointer shadow-xs inline-flex items-center gap-2 whitespace-nowrap"
+                          className={`px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer shadow-xs inline-flex items-center gap-2 whitespace-nowrap ${
+                            reservacionPropia
+                              ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                              : 'bg-[#7a132b] hover:bg-[#630f23] text-white'
+                          }`}
                         >
-                          <span>{etiquetaRegistro}</span>
+                          <span>
+                            {reservacionPropia
+                              ? `Ya tienes boleto (${reservacionPropia.etiquetaAsiento || 'ver lugar'})`
+                              : etiquetaRegistro}
+                          </span>
                         </button>
                       ) : (
                           <button

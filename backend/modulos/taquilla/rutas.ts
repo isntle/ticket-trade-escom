@@ -8,8 +8,8 @@ import crypto from "node:crypto";
 import { encolarCorreo, correoHabilitado, marcarPrecalentamientoCorreo } from "../correos/servicio.js";
 import { generarPdfBoleto, leerBoleto } from "../correos/boleto.js";
 import type { PoolClient } from "pg";
-import { conTransaccion, pool } from "../../bd/pool.js";
-import { exigirSesion } from "../identidad/auth.js";
+import { conTransaccion, pool, tokenPeticion } from "../../bd/pool.js";
+import { exigirSesion, usuarioSesion } from "../identidad/auth.js";
 import { origenSeguro } from "../../comun/seguridad.js";
 import { fallo, ruta, idEntero, texto } from "../../comun/http.js";
 import {obtenerMensajeErrorCruce} from "../../../src/dominio/crucesReservas.js";
@@ -89,7 +89,31 @@ routerTaquilla.get(
     const resultado = await conTransaccion(async (c) => {
       await bloquear(c);
       const a = await actividad(c, id);
-      if (a.estado_evento !== "Publicado" || a.estado !== "Programada" || a.afectada || (a.visibilidad === "Privado" && !tokenPrivadoValido(req.get('X-TicketTrade-Enlace'), a.token_enlace_privado)))
+      const enlaceValido = tokenPrivadoValido(req.get('X-TicketTrade-Enlace'), a.token_enlace_privado);
+      let sesionAutorizada = false;
+      if (a.visibilidad === "Privado" && !enlaceValido) {
+        const u = await usuarioSesion(tokenPeticion(req));
+        if (u) {
+          sesionAutorizada =
+            u.roles.includes("admin") ||
+            u.roles.includes("subdireccion") ||
+            String(a.organizador) === String(u.id) ||
+            Boolean(u.eventosAsignadosStaff?.includes(String(a.evento))) ||
+            Boolean(
+              (
+                await c.query(
+                  `SELECT 1 FROM ticket_trade."BoletoEvento" be
+                   JOIN ticket_trade."Reservacion" r USING(id_boleto_evento)
+                   JOIN ticket_trade."EstadoReservacion" er USING(id_estado_reservacion)
+                   WHERE be.id_evento=$1 AND be.id_cuenta=$2 AND er.nombre='Confirmada'
+                   LIMIT 1`,
+                  [a.evento, u.id],
+                )
+              ).rowCount,
+            );
+        }
+      }
+      if (a.estado_evento !== "Publicado" || a.estado !== "Programada" || a.afectada || (a.visibilidad === "Privado" && !enlaceValido && !sesionAutorizada))
         fallo("Actividad no disponible.", 404);
       const r = await c.query(
         `SELECT la.id_lugar_actividad::text id,lr.codigo,lr.fila,lr.posicion_x x,lr.posicion_y y,cl.nombre categoria,
@@ -120,6 +144,7 @@ routerTaquilla.get(
   ruta(async (req, res) => {
     const id = idEntero(req.params.id);
     const token = req.get("X-TicketTrade-Enlace");
+    const u = !token ? await usuarioSesion(tokenPeticion(req)) : null;
     const resultado = await pool.query(
       `WITH visible AS (
         SELECT a.id_actividad, a.aforo_solicitado
@@ -131,7 +156,23 @@ routerTaquilla.get(
         WHERE a.id_actividad = $1 AND ee.nombre = 'Publicado' AND ea.nombre = 'Programada'
           AND (a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City' > statement_timestamp()
           AND ${SQL_BLOQUEO_ACTIVIDAD} IS NULL
-          AND (v.nombre = 'Público' OR (v.nombre = 'Privado' AND e.token_enlace_privado = $2))
+          AND (
+            v.nombre = 'Público'
+            OR (v.nombre = 'Privado' AND e.token_enlace_privado = $2)
+            OR (
+              $3::bigint IS NOT NULL AND (
+                $4::boolean
+                OR e.id_cuenta_organizadora = $3
+                OR EXISTS (SELECT 1 FROM ticket_trade."StaffEvento" se WHERE se.id_evento = e.id_evento AND se.id_cuenta = $3)
+                OR EXISTS (
+                  SELECT 1 FROM ticket_trade."BoletoEvento" be
+                  JOIN ticket_trade."Reservacion" r USING (id_boleto_evento)
+                  JOIN ticket_trade."EstadoReservacion" er USING (id_estado_reservacion)
+                  WHERE be.id_evento = e.id_evento AND be.id_cuenta = $3 AND er.nombre = 'Confirmada'
+                )
+              )
+            )
+          )
       ), ocupacion AS (
         SELECT cp.id_compromiso_cupo, s.id_lugar_actividad::text lugar,
                ea.nombre = 'Vigente' AS apartado
@@ -160,7 +201,12 @@ routerTaquilla.get(
         ), '{}'::jsonb) categorias
       FROM visible v LEFT JOIN ocupacion o ON true
       GROUP BY v.id_actividad, v.aforo_solicitado`,
-      [id, token && token.length <= 256 ? token : null],
+      [
+        id,
+        token && token.length <= 256 ? token : null,
+        u?.id || null,
+        Boolean(u?.roles.some((r: string) => r === "admin" || r === "subdireccion")),
+      ],
     );
     if (!resultado.rowCount) fallo("La actividad ya no está disponible para reservar.", 404);
     if (resultado.rows[0].disponibles > 0)
@@ -198,6 +244,7 @@ routerTaquilla.post(
       if (!idLugar && b.idLugar) fallo("El registro sin asiento no admite selección de lugar.");
       const pendiente = await c.query(
         `SELECT ap.id_compromiso_cupo::text id, ap.creado_en + interval '2 minutes' vence,
+                GREATEST(1, CEIL(EXTRACT(EPOCH FROM (ap.creado_en + interval '2 minutes' - clock_timestamp()))))::int AS segundos_restantes,
                 s.id_lugar_actividad::text lugar
          FROM ticket_trade."Apartado" ap JOIN ticket_trade."CompromisoCupo" cp USING (id_compromiso_cupo)
          JOIN ticket_trade."EstadoApartado" ea USING (id_estado_apartado)
@@ -206,10 +253,22 @@ routerTaquilla.post(
            AND ap.creado_en + interval '2 minutes' > clock_timestamp()`,
         [u.id, id],
       );
+      let idApartadoPrevioAReemplazar: string | null = null;
       if (pendiente.rowCount) {
         const previo = pendiente.rows[0];
-        if (previo.lugar === idLugar) return { id: previo.id, vence: previo.vence, recuperado: true };
-        fallo("Ya tienes un apartado vigente para esta actividad. Confírmalo o espera a que venza.", 409);
+        if (previo.lugar === idLugar) {
+          return {
+            id: previo.id,
+            vence: previo.vence,
+            segundosRestantes: previo.segundos_restantes,
+            recuperado: true,
+          };
+        }
+        if (b.reemplazar === true) {
+          idApartadoPrevioAReemplazar = previo.id;
+        } else {
+          fallo("Ya tienes un apartado vigente para esta actividad. Confírmalo o espera a que venza.", 409);
+        }
       }
       if (idLugar) {
         const lugar = await c.query(
@@ -230,6 +289,20 @@ routerTaquilla.post(
         );
         if (ocupado.rowCount) fallo("Ese lugar ya está ocupado. Elige otro lugar disponible.", 409, "LUGAR_OCUPADO");
       }
+      if (idApartadoPrevioAReemplazar) {
+        await c.query(
+          `UPDATE ticket_trade."Apartado"
+             SET id_estado_apartado=(SELECT id_estado_apartado FROM ticket_trade."EstadoApartado" WHERE nombre='Liberado')
+           WHERE id_compromiso_cupo=$1 AND id_cuenta=$2`,
+          [idApartadoPrevioAReemplazar, u.id],
+        );
+        await c.query(
+          `UPDATE ticket_trade."CompromisoCupo"
+             SET id_estado_compromiso_cupo=(SELECT id_estado_compromiso_cupo FROM ticket_trade."EstadoCompromisoCupo" WHERE nombre='Liberado')
+           WHERE id_compromiso_cupo=$1`,
+          [idApartadoPrevioAReemplazar],
+        );
+      }
       const cp = await c.query(
         `INSERT INTO ticket_trade."CompromisoCupo"(id_actividad,id_estado_compromiso_cupo)
         SELECT $1, activo.id_estado_compromiso_cupo
@@ -245,7 +318,8 @@ routerTaquilla.post(
       const idCupo = cp.rows[0].id;
       const ap = await c.query(
         `INSERT INTO ticket_trade."Apartado"(id_compromiso_cupo,id_cuenta,creado_en,id_estado_apartado)
-      VALUES($1,$2,clock_timestamp(),(SELECT id_estado_apartado FROM ticket_trade."EstadoApartado" WHERE nombre='Vigente')) RETURNING creado_en+interval '2 minutes' vence`,
+      VALUES($1,$2,clock_timestamp(),(SELECT id_estado_apartado FROM ticket_trade."EstadoApartado" WHERE nombre='Vigente'))
+      RETURNING creado_en+interval '2 minutes' vence, 120::int AS segundos_restantes`,
         [idCupo, u.id],
       );
       if (idLugar)
@@ -253,7 +327,11 @@ routerTaquilla.post(
           'INSERT INTO ticket_trade."AsignacionAsiento" VALUES($1,$2)',
           [idCupo, idLugar],
         );
-      return { id: idCupo, vence: ap.rows[0].vence };
+      return {
+        id: idCupo,
+        vence: ap.rows[0].vence,
+        segundosRestantes: ap.rows[0].segundos_restantes,
+      };
     });
     marcarPrecalentamientoCorreo();
     res.status("recuperado" in resultado ? 200 : 201).json({ datos: resultado });
@@ -547,7 +625,7 @@ routerTaquilla.post(
         a.afectada
       )
         fallo(
-          a.estado === "Suspendida por bloqueo" || a.afectada
+          a.estado === "Suspendida" || a.afectada
             ? "La actividad está suspendida temporalmente por un bloqueo del recinto."
             : "La actividad no está habilitada.",
           409,

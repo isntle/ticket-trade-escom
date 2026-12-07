@@ -1,4 +1,5 @@
 import { apiActiva } from "./modoDatos";
+import { cabecerasModo } from "./http";
 import {
   ETIQUETAS_CATEGORIA,
   MISIONES_PRUEBA,
@@ -56,7 +57,7 @@ export async function guardarSesionPrueba(sesion: SesionPruebaUsabilidad): Promi
     try {
       const respuesta = await fetch("/api/pruebas/sesiones", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...cabecerasModo(), "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify(sesion),
       });
@@ -73,7 +74,7 @@ export async function listarSesionesPrueba(): Promise<{
   origen: "servidor" | "local";
 }> {
   if (!apiActiva) return { sesiones: leerLocal(), origen: "local" };
-  const res = await fetch("/api/pruebas/sesiones", { credentials: "same-origin", cache: "no-store" });
+  const res = await fetch("/api/pruebas/sesiones", { credentials: "same-origin", headers: cabecerasModo(), cache: "no-store" });
   if (!res.ok) throw new Error("No se pudieron consultar las evaluaciones del servidor.");
   const json = await res.json();
   return { sesiones: json.datos, origen: "servidor" };
@@ -86,6 +87,7 @@ export async function eliminarSesionPrueba(id: string): Promise<void> {
     try {
       await fetch(`/api/pruebas/sesiones/${encodeURIComponent(id)}`, {
         method: "DELETE",
+        headers: cabecerasModo(),
         credentials: "same-origin",
       });
     } catch {}
@@ -98,7 +100,7 @@ export async function descartarSesionPrueba(id: string): Promise<boolean> {
   try {
     const respuesta = await fetch("/api/pruebas/sesiones", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...cabecerasModo(), "Content-Type": "application/json" },
       credentials: "same-origin",
       body: JSON.stringify({ id, descartar: true }),
     });

@@ -7,7 +7,7 @@ import { encolarAviso, registrarAvisoBandeja } from "../correos/avisos.js";
 import { pool, conTransaccion } from "../../bd/pool.js";
 import { origenSeguro, hashContrasena, huella } from "../../comun/seguridad.js";
 import { fallo, ruta, texto, idEntero, demoHabilitada } from "../../comun/http.js";
-import { exigirSesion, proyectarUsuario } from "./auth.js";
+import { exigirSesion, proyectarUsuario, proyectarUsuariosLote } from "./auth.js";
 import { crearToken, consumirToken } from "./tokens.js";
 import { comprobarArchivo } from "../archivos/rutas.js";
 import { evaluarRequisitosContrasena } from "../../../src/utilidades/validaciones.js";
@@ -39,8 +39,9 @@ routerPerfil.get(
     const r =
       await pool.query(`SELECT id_cuenta::text id,concat_ws(' ',nombres,primer_apellido) nombre,correo,correo_confirmado_en IS NOT NULL AS "correoConfirmado" FROM ticket_trade."Cuenta"
     WHERE (id_cuenta BETWEEN 1001 AND 1007 AND (correo LIKE 'cuenta%@example.invalid' OR correo='ltorres.demo@alumno.ipn.mx' OR correo LIKE 'tickettradescom+%@gmail.com')) OR correo IN ('tickettradescom+docente-redes@gmail.com','tickettradescom+docente-software@gmail.com','tickettradescom+vinculacion@gmail.com') ORDER BY id_cuenta`);
+    const proyectados = await proyectarUsuariosLote(r.rows.map((row) => row.id));
     res.set("Cache-Control","no-store").json({
-      datos: await Promise.all(r.rows.map(async (r) => ({...await proyectarUsuario(r.id),...(compartida?{password:process.env.TT_PRESENTACION_PASSWORD}:{})}))),
+      datos: proyectados.map((u) => ({...u,...(compartida?{password:process.env.TT_PRESENTACION_PASSWORD}:{})})),
     });
   }),
 );
@@ -55,25 +56,57 @@ routerPerfil.post('/presentacion',ruta(async(req,res)=>{
 routerPerfil.post(
   "/confirmar-correo",
   ruta(async (req, res) => {
-    await conTransaccion(async (c) => {
+    const yaConfirmado = await conTransaccion(async (c) => {
+      const tokenLimpio =
+        typeof req.body?.token === "string" ? req.body.token.trim().toLowerCase() : "";
+      if (/^[a-f0-9]{64}$/.test(tokenLimpio)) {
+        const previo = await c.query(
+          `SELECT c.correo_confirmado_en IS NOT NULL AS confirmado, c.contrasena_hash IS NULL AS sin_pass, ec.nombre AS estado
+           FROM ticket_trade."TokenCuenta" t
+           JOIN ticket_trade."Cuenta" c USING(id_cuenta)
+           JOIN ticket_trade."EstadoCuenta" ec USING(id_estado_cuenta)
+           JOIN ticket_trade."PropositoTokenCuenta" p USING(id_proposito_token_cuenta)
+           WHERE t.token_hash=$1 AND p.nombre='Confirmación de correo'
+           LIMIT 1`,
+          [huella(tokenLimpio)],
+        );
+        if (previo.rowCount && previo.rows[0].estado === "Desactivada") {
+          fallo("Esta cuenta está desactivada. Contacta a Administración.", 403);
+        }
+        if (previo.rowCount && previo.rows[0].confirmado && !previo.rows[0].sin_pass) {
+          return true;
+        }
+      }
       const t = await consumirToken(
         c,
-        req.body?.token,
+        tokenLimpio,
         "Confirmación de correo",
       );
-      if ((await c.query('SELECT 1 FROM ticket_trade."Cuenta" WHERE id_cuenta=$1 AND contrasena_hash IS NULL',[t.id])).rowCount)
+      const estadoCuenta = await c.query(
+        `SELECT c.contrasena_hash IS NULL AS sin_pass, ec.nombre AS estado
+         FROM ticket_trade."Cuenta" c
+         JOIN ticket_trade."EstadoCuenta" ec USING(id_estado_cuenta)
+         WHERE c.id_cuenta=$1`,
+        [t.id],
+      );
+      if (estadoCuenta.rows[0]?.estado === "Desactivada")
+        fallo("Esta cuenta está desactivada. Contacta a Administración.", 403);
+      if (estadoCuenta.rows[0]?.sin_pass)
         fallo('Esta cuenta necesita crear su contraseña. Abre el enlace de activación que envió Administración.',409);
       await c.query(
         `UPDATE ticket_trade."Cuenta" SET correo_confirmado_en=CURRENT_TIMESTAMP,
       id_estado_cuenta=CASE WHEN id_estado_cuenta=(SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Pendiente de activación')
-      THEN (SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Activa') ELSE id_estado_cuenta END WHERE id_cuenta=$1 AND correo=$2`,
+      THEN (SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Activa') ELSE id_estado_cuenta END WHERE id_cuenta=$1 AND lower(correo)=lower($2)`,
         [t.id, t.correo],
       );
+      return false;
     });
     res.json({
       datos: {
         exito: true,
-        mensaje: "Correo confirmado. Ya puedes iniciar sesión.",
+        mensaje: yaConfirmado
+          ? "Tu correo ya estaba confirmado. Ya puedes iniciar sesión."
+          : "Correo confirmado. Ya puedes iniciar sesión.",
       },
     });
   }),
@@ -96,7 +129,7 @@ for (const [camino, proposito] of [
       const codigoPrueba = await conTransaccion(async (c) => {
         const r = await c.query(
           `SELECT c.id_cuenta::text id FROM ticket_trade."Cuenta" c JOIN ticket_trade."EstadoCuenta" e USING(id_estado_cuenta)
-        WHERE lower(c.correo)=$1 AND e.nombre<>'Desactivada' AND ($2='Confirmación de correo' AND c.correo_confirmado_en IS NULL OR $2='Recuperación de contraseña' AND c.correo_confirmado_en IS NOT NULL)`,
+        WHERE lower(c.correo)=$1 AND e.nombre<>'Desactivada' AND ($2='Confirmación de correo' AND c.correo_confirmado_en IS NULL AND c.contrasena_hash IS NOT NULL OR $2='Recuperación de contraseña' AND c.correo_confirmado_en IS NOT NULL)`,
           [correo, proposito],
         );
         return r.rowCount
@@ -127,11 +160,31 @@ routerPerfil.post(
         req.body?.token,
         "Recuperación de contraseña",
       );
+      const estadoRes = await c.query(
+        `SELECT ec.nombre AS estado
+         FROM ticket_trade."Cuenta" c
+         JOIN ticket_trade."EstadoCuenta" ec USING(id_estado_cuenta)
+         WHERE c.id_cuenta=$1`,
+        [t.id],
+      );
+      if (estadoRes.rows[0]?.estado === "Desactivada") {
+        fallo("Esta cuenta está desactivada. Contacta a Administración.", 403);
+      }
       await c.query(
         'UPDATE ticket_trade."Cuenta" SET contrasena_hash=$1 WHERE id_cuenta=$2',
         [hash, t.id],
       );
       await c.query("DELETE FROM infra.sesion_http WHERE id_cuenta=$1", [t.id]);
+      await c.query("SAVEPOINT limpiar_intentos_login");
+      try {
+        await c.query("DELETE FROM infra.intento_login WHERE correo_hash=$1", [
+          huella(t.correo.trim().toLowerCase()),
+        ]);
+        await c.query("RELEASE SAVEPOINT limpiar_intentos_login");
+      } catch (e: any) {
+        await c.query("ROLLBACK TO SAVEPOINT limpiar_intentos_login");
+        if (e?.code !== "42P01" && e?.code !== "3F000") throw e;
+      }
       await encolarAviso(
         c,
         t.id,
@@ -163,7 +216,7 @@ routerPerfil.get(
       'SELECT id_cuenta::text id FROM ticket_trade."Cuenta" ORDER BY id_cuenta',
     );
     res.json({
-      datos: await Promise.all(ids.rows.map((r) => proyectarUsuario(r.id, true))),
+      datos: await proyectarUsuariosLote(ids.rows.map((r) => r.id), true),
     });
   }),
 );
@@ -183,7 +236,9 @@ routerPerfil.post(
     const motivo = b.motivo ? texto(b.motivo, "el motivo", 500) : undefined;
     const resultado = await conTransaccion(async (c) => {
       const q = await c.query(
-        `SELECT c.id_cuenta::text, ec.nombre AS estado, c.correo
+        `SELECT c.id_cuenta::text, ec.nombre AS estado, c.correo,
+                c.correo_confirmado_en IS NOT NULL AS correo_confirmado,
+                c.contrasena_hash IS NOT NULL AS tiene_pass
          FROM ticket_trade."Cuenta" c
          JOIN ticket_trade."EstadoCuenta" ec USING(id_estado_cuenta)
          WHERE c.id_cuenta=$1 FOR UPDATE OF c`,
@@ -191,11 +246,17 @@ routerPerfil.post(
       );
       if (!q.rowCount) fallo("Cuenta no encontrada.", 404);
       const cuentaActual = q.rows[0];
-      const actualmenteActiva = cuentaActual.estado === "Activa";
       if (typeof b.activo !== "boolean") fallo("Indica el estado que deseas guardar.");
       const nuevoActivo = b.activo;
-      if (nuevoActivo === actualmenteActiva) return { nuevoActivo };
-      const nuevoEstadoNombre = nuevoActivo ? "Activa" : "Desactivada";
+      if (nuevoActivo && cuentaActual.estado === "Pendiente de activación") {
+        fallo("Esta cuenta aún tiene confirmación o activación pendiente. Usa «Confirmar correo» o «Reenviar invitación».", 409);
+      }
+      const nuevoEstadoNombre = !nuevoActivo
+        ? "Desactivada"
+        : cuentaActual.correo_confirmado && cuentaActual.tiene_pass
+          ? "Activa"
+          : "Pendiente de activación";
+      if (cuentaActual.estado === nuevoEstadoNombre) return { nuevoActivo };
 
       await c.query(
         `UPDATE ticket_trade."Cuenta"
@@ -494,6 +555,9 @@ routerPerfil.post(
           cambioIdentidad = true;
         }
         const partes = nombre.split(/\s+/);
+        if (partes.length < 2) {
+          fallo("Captura tu nombre completo (nombre y al menos un apellido).", 422);
+        }
         await c.query(
           'UPDATE ticket_trade."Cuenta" SET nombres=$1,primer_apellido=$2,segundo_apellido=$3 WHERE id_cuenta=$4',
           [
@@ -547,8 +611,10 @@ routerPerfil.post(
              FROM ticket_trade."Verificacion" v
              JOIN ticket_trade."SolicitudVerificacion" s
                ON s.id_solicitud_verificacion = v.id_solicitud_verificacion_aprobada
+             JOIN ticket_trade."PeriodoEscolar" p USING(id_periodo_escolar)
             WHERE s.id_cuenta = $1
               AND v.retirada_en IS NULL
+              AND ((CURRENT_TIMESTAMP AT TIME ZONE 'America/Mexico_City')::date BETWEEN p.inicio AND p.fin)
             ORDER BY v.id_verificacion DESC
             LIMIT 1
             FOR UPDATE OF v`,
@@ -654,7 +720,7 @@ routerPerfil.post(
             : ["adscripcion"];
       if (
         b.documentos.length !== requeridos.length ||
-        requeridos.some((t) => !b.documentos.some((d: any) => d.tipo === t))
+        requeridos.some((t) => !b.documentos.some((d: any) => d?.tipo === t))
       )
         fallo("Faltan los documentos requeridos para tu perfil.");
       const s = await c.query(
@@ -827,8 +893,10 @@ routerPerfil.post(
            FROM ticket_trade."Verificacion" v
            JOIN ticket_trade."SolicitudVerificacion" s
              ON s.id_solicitud_verificacion = v.id_solicitud_verificacion_aprobada
+           JOIN ticket_trade."PeriodoEscolar" p USING(id_periodo_escolar)
           WHERE s.id_cuenta = $1
             AND v.retirada_en IS NULL
+            AND ((CURRENT_TIMESTAMP AT TIME ZONE 'America/Mexico_City')::date BETWEEN p.inicio AND p.fin)
           ORDER BY v.id_verificacion DESC
           LIMIT 1
           FOR UPDATE OF v`,
@@ -902,7 +970,8 @@ routerPerfil.post('/staff/:evento/invitaciones', exigirSesion, ruta(async(req,re
   const correo=texto(req.body?.correo,'el correo',320).toLowerCase();
   await conTransaccion(async c=>{
     await comprobarGestionStaff(c,actor,evento);
-    await c.query('SELECT id_evento FROM ticket_trade."Evento" WHERE id_evento=$1 FOR UPDATE',[evento]);
+    const ev=(await c.query('SELECT id_evento,titulo FROM ticket_trade."Evento" WHERE id_evento=$1 FOR UPDATE',[evento])).rows[0];
+    const tituloEvento=ev?.titulo||'un evento';
     const inicio=(await c.query(inicioStaff,[evento])).rows[0]?.inicio;
     const publicado=(await c.query(`SELECT 1 FROM ticket_trade."Evento" e JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento) WHERE e.id_evento=$1 AND ee.nombre='Publicado'`,[evento])).rowCount;
     if(!publicado||!inicio||new Date(inicio).getTime()<=Date.now()) fallo('Invita al personal antes del inicio de un evento publicado.',409);
@@ -911,9 +980,12 @@ routerPerfil.post('/staff/:evento/invitaciones', exigirSesion, ruta(async(req,re
     const previa=(await c.query(`SELECT ei.nombre estado FROM ticket_trade."InvitacionStaff" i JOIN ticket_trade."EstadoInvitacionStaff" ei USING(id_estado_invitacion_staff) WHERE i.id_evento=$1 AND i.id_cuenta_invitada=$2 ORDER BY i.id_invitacion_staff DESC LIMIT 1`,[evento,cuenta.id])).rows[0];
     if(previa) fallo(previa.estado==='Aceptada'?'Esta persona ya aceptó; puedes asignarle el permiso en la lista.':'Esta persona ya recibió una invitación para este evento. Estado: '+previa.estado+'.',409);
     await c.query(`INSERT INTO ticket_trade."InvitacionStaff"(id_evento,id_cuenta_invitada,id_estado_invitacion_staff,enviada_en) VALUES($1,$2,(SELECT id_estado_invitacion_staff FROM ticket_trade."EstadoInvitacionStaff" WHERE nombre='Pendiente'),clock_timestamp())`,[evento,cuenta.id]);
-    await encolarAviso(c,cuenta.id,'invitacion-staff:'+evento+':'+cuenta.id,'Invitación como personal de acceso','Te invitaron a registrar entradas de un evento. En Mi perfil puedes aceptar o rechazar la invitación.','/perfil');
+    const claveAviso='invitacion-staff:'+evento+':'+cuenta.id;
+    const detalleAviso=`Te invitaron como personal de acceso para «${tituloEvento}». Entra a Mi perfil para aceptar o rechazar la invitación.`;
+    await registrarAvisoBandeja(c,{destinatario:cuenta.id,tipo:claveAviso,titulo:'Invitación como personal de acceso',mensaje:detalleAviso,referencia:'/perfil'});
+    await encolarAviso(c,cuenta.id,claveAviso,'Invitación como personal de acceso',detalleAviso,'/perfil');
   });
-  res.status(201).json({datos:{mensaje:'Invitación enviada. La persona debe aceptarla desde Mi perfil.'}});
+  res.status(201).json({datos:{mensaje:'Invitación enviada por correo y al buzón de Ticket Trade. La persona puede aceptarla desde Mi perfil.'}});
 }));
 routerPerfil.get('/invitaciones-staff',exigirSesion,ruta(async(_req,res)=>{
   const r=await pool.query(`SELECT i.id_invitacion_staff::text id,e.titulo FROM ticket_trade."InvitacionStaff" i JOIN ticket_trade."EstadoInvitacionStaff" ei USING(id_estado_invitacion_staff) JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento) WHERE i.id_cuenta_invitada=$1 AND ei.nombre='Pendiente' AND ee.nombre='Publicado' AND (SELECT min((a.fecha+a.hora_inicio) AT TIME ZONE 'America/Mexico_City') FROM ticket_trade."Actividad" a JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad) WHERE a.id_evento=e.id_evento AND ea.nombre<>'Cancelada')>clock_timestamp() ORDER BY i.enviada_en DESC`,[res.locals.usuario.id]);
@@ -923,15 +995,19 @@ routerPerfil.post('/invitaciones-staff/:id',exigirSesion,ruta(async(req,res)=>{
   const id=idEntero(req.params.id), u=res.locals.usuario;
   if(typeof req.body?.aceptar!=='boolean') fallo('Elige aceptar o rechazar la invitación.');
   await conTransaccion(async c=>{
-    const i=(await c.query(`SELECT i.id_evento::text evento,ei.nombre estado,ee.nombre evento_estado FROM ticket_trade."InvitacionStaff" i JOIN ticket_trade."EstadoInvitacionStaff" ei USING(id_estado_invitacion_staff) JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento) WHERE i.id_invitacion_staff=$1 AND i.id_cuenta_invitada=$2 FOR UPDATE OF i,e`,[id,u.id])).rows[0];
+    const i=(await c.query(`SELECT i.id_evento::text evento,e.titulo,e.id_cuenta_organizadora::text organizador,ei.nombre estado,ee.nombre evento_estado FROM ticket_trade."InvitacionStaff" i JOIN ticket_trade."EstadoInvitacionStaff" ei USING(id_estado_invitacion_staff) JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento) WHERE i.id_invitacion_staff=$1 AND i.id_cuenta_invitada=$2 FOR UPDATE OF i,e`,[id,u.id])).rows[0];
     if(!i) fallo('Invitación no encontrada.',404);
     const inicio=(await c.query(inicioStaff,[i.evento])).rows[0]?.inicio;
     if(i.estado!=='Pendiente'||i.evento_estado!=='Publicado'||!inicio||new Date(inicio).getTime()<=Date.now()) fallo('Esta invitación ya no está disponible.',409);
     if(!u.correoConfirmado) fallo('Confirma tu correo antes de responder.',403);
     await c.query(`UPDATE ticket_trade."InvitacionStaff" SET id_estado_invitacion_staff=(SELECT id_estado_invitacion_staff FROM ticket_trade."EstadoInvitacionStaff" WHERE nombre=$2) WHERE id_invitacion_staff=$1`,[id,req.body.aceptar?'Aceptada':'Rechazada']);
     if(req.body.aceptar) await c.query(`INSERT INTO ticket_trade."StaffEvento"(id_evento,id_cuenta) VALUES($1,$2) ON CONFLICT DO NOTHING`,[i.evento,u.id]);
+    if(i.organizador && i.organizador!==u.id){
+      const accion=req.body.aceptar?'aceptó':'rechazó';
+      await registrarAvisoBandeja(c,{destinatario:i.organizador,tipo:`invitacion-staff-respuesta:${id}`,titulo:req.body.aceptar?'Invitación de Staff aceptada':'Invitación de Staff rechazada',mensaje:`${u.nombre} ${accion} la invitación como personal de acceso para «${i.titulo||'tu evento'}».`,referencia:'/organizador/staff'});
+    }
   });
-  res.json({datos:{mensaje:req.body.aceptar?'Invitación aceptada. Ya puedes usar el perfil Personal de acceso para este evento.':'Invitación rechazada.'}});
+  res.json({datos:{mensaje:req.body.aceptar?'Invitación aceptada. Ya tienes habilitado Control de acceso para este evento.':'Invitación rechazada.'}});
 }));
 
 routerPerfil.get("/staff/:evento", exigirSesion, ruta(async (req, res) => {

@@ -16,6 +16,7 @@ import { interfazSolicitada } from '../dominio/pantallasDocumentacion';
 import { VentanaModal } from '../componentes/ui/VentanaModal';
 import { EditorPrograma, ProgramaDia } from '../componentes/eventos/EditorPrograma';
 import { EditorCartel } from '../componentes/eventos/EditorCartel';
+import { BotonAgregarCalendario } from '../componentes/ui/BotonAgregarCalendario';
 import { ordenarPrograma, validarPrograma } from '../dominio/programa';
 import type { ActividadPrograma, FechaEvento } from '../tipos';
 import {
@@ -402,11 +403,30 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
             {seccion.nombre}
           </button>
         ))}
-        {esPublicado && evento.visibilidad !== 'privado' && <button type="button"
-          onClick={() => navigate(`/eventos/${evento.id}`)}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 sm:ml-auto">
-          <Eye size={16} aria-hidden="true" /> Ver en cartelera
-        </button>}
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <BotonAgregarCalendario
+            alineacion="derecha"
+            etiqueta="Agregar al calendario"
+            nombreArchivo={`ticket-trade-evento-${evento.id}.ics`}
+            eventos={evento.fechas
+              .filter((f) => !f.cancelada)
+              .map((f, idx) => ({
+                uid: `org-evento-${evento.id}-act-${f.id}`,
+                titulo: evento.titulo,
+                actividad: nombreActividad(f, idx),
+                fecha: f.fecha,
+                horaInicio: f.horaInicio,
+                horaFin: f.horaFin,
+                ubicacion: obtenerNombreRecinto(f.idRecinto),
+                descripcion: `Organización · ${f.descripcionActividad || evento.descripcion}`,
+              }))}
+          />
+          {esPublicado && evento.visibilidad !== 'privado' && <button type="button"
+            onClick={() => navigate(`/eventos/${evento.id}`)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 cursor-pointer">
+            <Eye size={16} aria-hidden="true" /> Ver en cartelera
+          </button>}
+        </div>
       </nav>
 
       {/* Cabecera del Evento */}
@@ -461,7 +481,8 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
           return { ...dia, ...actividadesEditadas[dia.id], programa, ponentes: programasEditados[dia.id] !== undefined ? ponentesDia : dia.ponentes };
         });
         const errorPrograma = fechas.map(validarPrograma).find(Boolean);
-        if (errorPrograma || errorBanner || cargandoBanner) { mostrarNotificacion('Revisa los cambios', errorPrograma || errorBanner || 'Espera a que termine la carga del cartel.', 'advertencia'); return; }
+        const pendienteItinerarioForm = Object.values(erroresItinerario).find(e => e.cargando || e.error);
+        if (errorPrograma || errorBanner || cargandoBanner || pendienteItinerarioForm) { mostrarNotificacion('Revisa los cambios', errorPrograma || errorBanner || pendienteItinerarioForm?.error || 'Espera a que termine la carga de las imágenes.', 'advertencia'); return; }
         const propuesta = { titulo, descripcion, ponentes, fechas, itinerarios: itinerariosEditados ?? evento.itinerarios,
           urlImagen: cartelModificado ? urlBannerPropuesto : evento.urlImagen, versionOriginal: JSON.stringify(evento) };
         if (!camposEditados(evento, propuesta).length) {
@@ -481,7 +502,7 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
         {evento.fechas.map((dia, indice) => <div key={dia.id} className="space-y-3 rounded-xl bg-neutral-50 p-4 sm:col-span-2"><h3 className="text-sm font-bold">{nombreActividad(dia,indice)} · {dia.fecha} · {dia.horaInicio}–{dia.horaFin} · {obtenerNombreRecinto(dia.idRecinto)}</h3>
           {dia.nombreActividad!==undefined&&<div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Nombre de la actividad<input required className="mt-1 block w-full rounded-lg border bg-white p-2" value={actividadesEditadas[dia.id]?.nombreActividad??dia.nombreActividad} onChange={e=>{setActividadesEditadas(prev=>({...prev,[dia.id]:{nombreActividad:e.target.value,descripcionActividad:prev[dia.id]?.descripcionActividad??dia.descripcionActividad??''}}));setPropuestaEdicion(null);}}/></label><label className="text-sm">Descripción de la actividad<textarea className="mt-1 block w-full rounded-lg border bg-white p-2" value={actividadesEditadas[dia.id]?.descripcionActividad??dia.descripcionActividad??''} onChange={e=>{setActividadesEditadas(prev=>({...prev,[dia.id]:{nombreActividad:prev[dia.id]?.nombreActividad??dia.nombreActividad??'',descripcionActividad:e.target.value}}));setPropuestaEdicion(null);}}/></label></div>}
           {(dia.nombreActividad===undefined||dia.programa?.length)&&<EditorPrograma nombreDia={nombreActividad(dia,indice)} programa={programasEditados[dia.id] ?? dia.programa ?? []} alCambiar={programa => { setProgramasEditados(actual => ({ ...actual, [dia.id]: programa })); setPropuestaEdicion(null); }} />}</div>)}
-        <button disabled={cargandoBanner} className="w-fit rounded-lg bg-[#7a132b] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Revisar cambios</button>
+        <button disabled={cargandoBanner || Object.values(erroresItinerario).some(e => e.cargando)} className="w-fit rounded-lg bg-[#7a132b] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Revisar cambios</button>
       </form>}
 
       <VentanaModal estaAbierto={Boolean(propuestaEdicion && puedeEditarInformacion)}
@@ -651,14 +672,25 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => navigate(`/staff?eventId=${encodeURIComponent(evento.id)}`)}
-              className="px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs shrink-0"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>Abrir lector</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {puedeGestionar && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/organizador/staff")}
+                  className="px-4 py-2.5 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-200 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  Asignar Staff
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate(`/staff?eventId=${encodeURIComponent(evento.id)}`)}
+                className="px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>Abrir lector</span>
+              </button>
+            </div>
           </div>
         )}
       </section>

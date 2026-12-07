@@ -14,13 +14,12 @@ try {
     `CREATE DATABASE "${nombre}" ENCODING 'UTF8' TEMPLATE template0`,
   );
   creada = true;
-  const conexion = process.env.DATABASE_URL
-    ? new URL(process.env.DATABASE_URL)
-    : null;
-  if (conexion) conexion.pathname = "/" + nombre;
-  const config = conexion
-    ? { connectionString: conexion.toString() }
-    : { database: nombre };
+  const urlBase =
+    process.env.DATABASE_URL ||
+    `postgresql://${encodeURIComponent(process.env.PGUSER || process.env.USER || "postgres")}${process.env.PGPASSWORD ? ":" + encodeURIComponent(process.env.PGPASSWORD) : ""}@${process.env.PGHOST || "127.0.0.1"}:${process.env.PGPORT || "5432"}/postgres`;
+  const conexion = new URL(urlBase);
+  conexion.pathname = "/" + nombre;
+  const config = { connectionString: conexion.toString() };
   const c = new pg.Client({
     ...config,
     options: "-c timezone=America/Mexico_City -c client_encoding=UTF8",

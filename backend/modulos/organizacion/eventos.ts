@@ -8,6 +8,7 @@ import { encolarAviso, encolarAvisoInvitado, registrarAvisoBandeja } from "../co
 import { comprobarArchivo } from "../archivos/rutas.js";
 import type { PoolClient } from "pg";
 import { revisarDisponibilidadServidor, exigirPropuestaSinCruces } from "./disponibilidad.js";
+import { asegurarInfraEspeciales } from "../taquilla/especiales.js";
 export const routerEventos = Router();
 // La limpieza vence antes de la operación; un conflicto posterior no la deshace.
 routerEventos.use("/eventos/:id", async (_req, _res, next) => {
@@ -162,6 +163,7 @@ routerEventos.post(
       const personas = await audiencia(c, objetivo);
       const invitados: {correo:string;nombre:string}[] = [];
       if (!b.retirar) {
+        await asegurarInfraEspeciales(c);
         const staff = await c.query(`SELECT id_cuenta::text id FROM ticket_trade."StaffEvento" WHERE id_evento=$1`, [id]);
         const conocidos = new Set(personas.map(p => p.id));
         for (const p of staff.rows) if (!conocidos.has(p.id)) {personas.push({...p,referencia:'/staff'});conocidos.add(p.id);}
@@ -307,6 +309,7 @@ routerEventos.patch(
           fallo(
             "Conserva las actividades existentes; usa alta o retiro para cambiar su número.",
           );
+        const itinerariosMovidos = new Set<string>();
         for (const n of p.fechas) {
           const old = a.find((x) => x.id === n.id);
           if (!old) fallo("Actividad ajena al evento.");
@@ -384,26 +387,37 @@ routerEventos.patch(
               'DELETE FROM ticket_trade."AfectacionActividad" WHERE id_actividad=$1',
               [old.id],
             );
-          if (old.dia !== n.fecha) {
+          if (
+            p.itinerarios === undefined &&
+            old.dia !== n.fecha &&
+            !itinerariosMovidos.has(old.dia)
+          ) {
             const restantes = a.filter(
               (x) =>
                 x.id !== old.id &&
                 p.fechas.find((f: any) => f.id === x.id)?.fecha === old.dia,
             );
             if (!restantes.length) {
-              const destino = await c.query(
+              const origen = await c.query(
                 'SELECT 1 FROM ticket_trade."ItinerarioDia" WHERE id_evento=$1 AND fecha=$2',
-                [id, n.fecha],
+                [id, old.dia],
               );
-              if (destino.rowCount)
-                fallo(
-                  "El nuevo día ya tiene itinerario; elige cuál conservar antes de moverlo.",
-                  409,
+              if (origen.rowCount) {
+                const destino = await c.query(
+                  'SELECT 1 FROM ticket_trade."ItinerarioDia" WHERE id_evento=$1 AND fecha=$2',
+                  [id, n.fecha],
                 );
-              await c.query(
-                'UPDATE ticket_trade."ItinerarioDia" SET fecha=$3 WHERE id_evento=$1 AND fecha=$2',
-                [id, old.dia, n.fecha],
-              );
+                if (destino.rowCount)
+                  fallo(
+                    "El nuevo día ya tiene itinerario; elige cuál conservar antes de moverlo.",
+                    409,
+                  );
+                await c.query(
+                  'UPDATE ticket_trade."ItinerarioDia" SET fecha=$3 WHERE id_evento=$1 AND fecha=$2',
+                  [id, old.dia, n.fecha],
+                );
+                itinerariosMovidos.add(old.dia);
+              }
             }
           }
         }
@@ -423,7 +437,10 @@ routerEventos.patch(
           if (!fecha.rowCount)
             fallo("Cada itinerario debe corresponder a un día del evento.");
           const propio = await c.query(
-            'SELECT 1 FROM ticket_trade."ItinerarioDia" WHERE id_evento=$1 AND id_archivo=$2',
+            `SELECT 1 FROM ticket_trade."Archivo" a
+             WHERE a.id_archivo=$2
+               AND (a.clave_almacenamiento LIKE '/imagenes/eventos/%'
+                 OR EXISTS(SELECT 1 FROM ticket_trade."ItinerarioDia" i WHERE i.id_evento=$1 AND i.id_archivo=a.id_archivo))`,
             [id, i.idArchivo],
           );
           if (!propio.rowCount)

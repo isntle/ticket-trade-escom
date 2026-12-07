@@ -9,7 +9,7 @@ pg.types.setTypeParser(20, (valor: string) => valor);
 // Una fecha académica no es un instante UTC: evitar cambios de día al serializar JSON.
 pg.types.setTypeParser(1082, (valor: string) => valor);
 const opciones = {
-  max: process.env.VERCEL ? 3 : 10,
+  max: process.env.VERCEL ? 4 : 10,
   connectionTimeoutMillis: 5000,
   idleTimeoutMillis: 30000,
 };

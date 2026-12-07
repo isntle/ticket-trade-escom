@@ -50,10 +50,17 @@ export function ConfirmacionCorreoPagina({
       </p>
       <p className="mb-5 text-sm leading-6 text-neutral-600">
         {apiActiva
-          ? `Enviamos un enlace de confirmación${correo ? ` a ${correo}` : ' a tu correo'}. Abre el mensaje y pulsa «Confirmar correo». Si aún no aparece, revisa correo no deseado; la entrega puede tardar unos minutos.`
+          ? `Enviamos un enlace de confirmación${correo ? ` a ${correo}` : ' a tu correo'}. Abre el mensaje y pulsa «Confirmar correo». Si usas correo institucional (@alumno.ipn.mx o @ipn.mx) y aún no aparece, revisa Correo no deseado o Cuarentena, solicita un nuevo enlace abajo o pide a Administración habilitar tu correo directamente desde el directorio.`
           : 'Esta vista usa datos locales. Puedes probar la confirmación con el código de demostración; no se envía a un buzón real.'}
       </p>
-      {mensaje && <AvisoResultado titulo="Confirmación de correo" mensaje={mensaje} tipo="informacion" alCerrar={() => setMensaje('')}/>}
+      {mensaje && (
+        <AvisoResultado
+          titulo="Confirmación de correo"
+          mensaje={mensaje}
+          tipo={confirmado ? "exito" : "advertencia"}
+          alCerrar={() => setMensaje("")}
+        />
+      )}
       {confirmado ? (
         <>
           <p className="rounded-xl bg-emerald-50 p-4 text-emerald-900">

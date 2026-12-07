@@ -16,7 +16,7 @@ export const routerEstado = Router();
 export async function leerEstado(u: any, eventoEnlace?: string) {
   const configuracion = await conConfiguracion(async c => ({
     calendario: await leerCalendario(c), plazos: u ? await leerPlazos(c) : new Map(), bloqueos: await leerBloqueos(c, u),
-  }), !u);
+  }), true);
   const [eventos, recintos] = await Promise.all([
     leerEventos(u, eventoEnlace),
     leerRecintos(),
@@ -25,8 +25,8 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
   const revisor = !!u?.roles.some((r: string) =>
     ["admin", "subdireccion"].includes(r),
   );
-  const asientos = (
-    await pool.query(
+  const [asientosRes, solicitudesRes] = await Promise.all([
+    pool.query(
       `SELECT la.id_lugar_actividad::text id,la.id_actividad::text actividad,a.id_recinto::text recinto,
     lr.codigo,lr.fila,lr.posicion_x::float8 x,lr.posicion_y::float8 y,cl.nombre categoria,coalesce(ef.nombre='Fuera de servicio',false) averiado
     FROM ticket_trade."LugarActividad" la JOIN ticket_trade."LugarRecinto" lr USING(id_lugar_recinto)
@@ -34,8 +34,28 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     LEFT JOIN ticket_trade."EstacionComputo" pc USING(id_lugar_recinto) LEFT JOIN ticket_trade."EstadoFuncionamiento" ef USING(id_estado_funcionamiento)
     WHERE a.id_evento=ANY($1::bigint[]) AND lr.id_recinto=a.id_recinto ORDER BY la.id_actividad,lr.fila,lr.posicion_x,lr.codigo`,
       [ids],
-    )
-  ).rows;
+    ),
+    !u
+      ? Promise.resolve({ rows: [] as any[] })
+      : pool.query(
+          `SELECT s.*,s.id_solicitud_evento::text id,e.id_cuenta_organizadora::text titular,e.titulo,e.descripcion,e.correo_contacto,e.telefono_contacto,
+    e.id_evento::text evento,COALESCE(ce.nombre,'Otro') categoria,ve.nombre visibilidad,e.id_archivo_cartel::text cartel,ar.clave_almacenamiento,
+    es.nombre estado,ta.nombre anticipacion,concat_ws(' ',c.nombres,c.primer_apellido,c.segundo_apellido) nombre,c.correo,
+    CASE WHEN tc2.nombre<>'Común' THEN 'administrativo' WHEN rr.nombre='Estudiante' THEN 'alumno' WHEN rr.nombre='Empleado del IPN' THEN 'profesor' ELSE 'externo' END afiliacion,
+    (SELECT mensaje FROM ticket_trade."ResolucionSolicitud" r WHERE r.id_solicitud_evento=s.id_solicitud_evento ORDER BY r.resuelta_en DESC LIMIT 1) resolucion,
+    (SELECT ac.id_archivo::text FROM infra.archivo_contenido ac WHERE ac.metadatos->>'id_solicitud_evento'=s.id_solicitud_evento::text OR ac.metadatos->>'id_evento'=s.id_evento::text LIMIT 1) archivo_documento,
+    (SELECT a2.nombre FROM ticket_trade."Archivo" a2 JOIN infra.archivo_contenido ac2 USING(id_archivo) WHERE ac2.metadatos->>'id_solicitud_evento'=s.id_solicitud_evento::text OR ac2.metadatos->>'id_evento'=s.id_evento::text LIMIT 1) nombre_documento
+    FROM ticket_trade."SolicitudEvento" s JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."Cuenta" c ON c.id_cuenta=e.id_cuenta_organizadora
+    JOIN ticket_trade."TipoCuenta" tc2 ON tc2.id_tipo_cuenta=c.id_tipo_cuenta
+    LEFT JOIN ticket_trade."PerfilUsuario" pu ON pu.id_cuenta=c.id_cuenta LEFT JOIN ticket_trade."RolRegistro" rr ON rr.id_rol_registro=pu.id_rol_registro
+    JOIN ticket_trade."EstadoSolicitudEvento" es USING(id_estado_solicitud_evento) LEFT JOIN ticket_trade."TipoAnticipacion" ta USING(id_tipo_anticipacion)
+    LEFT JOIN ticket_trade."CategoriaEvento" ce USING(id_categoria_evento) JOIN ticket_trade."VisibilidadEvento" ve USING(id_visibilidad_evento)
+    LEFT JOIN ticket_trade."Archivo" ar ON ar.id_archivo=e.id_archivo_cartel WHERE ($1::boolean OR e.id_cuenta_organizadora=$2) AND NOT (es.nombre='Cancelada' AND s.envio_inicial IS NULL) ORDER BY s.id_solicitud_evento DESC`,
+          [revisor, u.id],
+        ),
+    asegurarInfraEspeciales(pool),
+  ]);
+  const asientos = asientosRes.rows;
   const arreglos = eventos.flatMap((e) =>
     e.fechas
       .filter((f) => f.modalidadAsistencia === "controlado")
@@ -85,26 +105,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
         };
       }),
   );
-  const solicitudes = !u
-    ? []
-    : (
-        await pool.query(
-          `SELECT s.*,s.id_solicitud_evento::text id,e.id_cuenta_organizadora::text titular,e.titulo,e.descripcion,e.correo_contacto,e.telefono_contacto,
-    e.id_evento::text evento,ce.nombre categoria,ve.nombre visibilidad,e.id_archivo_cartel::text cartel,ar.clave_almacenamiento,
-    es.nombre estado,ta.nombre anticipacion,concat_ws(' ',c.nombres,c.primer_apellido,c.segundo_apellido) nombre,c.correo,
-    CASE WHEN tc2.nombre<>'Común' THEN 'administrativo' WHEN rr.nombre='Estudiante' THEN 'alumno' WHEN rr.nombre='Empleado del IPN' THEN 'profesor' ELSE 'externo' END afiliacion,
-    (SELECT mensaje FROM ticket_trade."ResolucionSolicitud" r WHERE r.id_solicitud_evento=s.id_solicitud_evento ORDER BY r.resuelta_en DESC LIMIT 1) resolucion,
-    (SELECT ac.id_archivo::text FROM infra.archivo_contenido ac WHERE ac.metadatos->>'id_solicitud_evento'=s.id_solicitud_evento::text OR ac.metadatos->>'id_evento'=s.id_evento::text LIMIT 1) archivo_documento,
-    (SELECT a2.nombre FROM ticket_trade."Archivo" a2 JOIN infra.archivo_contenido ac2 USING(id_archivo) WHERE ac2.metadatos->>'id_solicitud_evento'=s.id_solicitud_evento::text OR ac2.metadatos->>'id_evento'=s.id_evento::text LIMIT 1) nombre_documento
-    FROM ticket_trade."SolicitudEvento" s JOIN ticket_trade."Evento" e USING(id_evento) JOIN ticket_trade."Cuenta" c ON c.id_cuenta=e.id_cuenta_organizadora
-    JOIN ticket_trade."TipoCuenta" tc2 ON tc2.id_tipo_cuenta=c.id_tipo_cuenta
-    LEFT JOIN ticket_trade."PerfilUsuario" pu ON pu.id_cuenta=c.id_cuenta LEFT JOIN ticket_trade."RolRegistro" rr ON rr.id_rol_registro=pu.id_rol_registro
-    JOIN ticket_trade."EstadoSolicitudEvento" es USING(id_estado_solicitud_evento) LEFT JOIN ticket_trade."TipoAnticipacion" ta USING(id_tipo_anticipacion)
-    JOIN ticket_trade."CategoriaEvento" ce USING(id_categoria_evento) JOIN ticket_trade."VisibilidadEvento" ve USING(id_visibilidad_evento)
-    LEFT JOIN ticket_trade."Archivo" ar ON ar.id_archivo=e.id_archivo_cartel WHERE ($1::boolean OR e.id_cuenta_organizadora=$2) AND NOT (es.nombre='Cancelada' AND s.envio_inicial IS NULL) ORDER BY s.id_solicitud_evento DESC`,
-          [revisor, u.id],
-        )
-      ).rows.map((s) => {
+  const solicitudes = solicitudesRes.rows.map((s) => {
         const e = eventos.find((e) => e.id === s.evento);
         return {
           id: s.id,
@@ -119,6 +120,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
           categoria: s.categoria,
           correoContacto: s.correo_contacto,
           telefonoContacto: s.telefono_contacto,
+          idArchivoCartel: s.cartel || undefined,
           urlImagen: s.clave_almacenamiento?.startsWith("/imagenes/")
             ? s.clave_almacenamiento
             : s.cartel
@@ -168,9 +170,8 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
         (u.roles?.includes("admin") ||
           (u.roles?.includes("organizador") && idOrganizador === u.id)),
     );
-  await asegurarInfraEspeciales(pool);
-  const filas = (
-    await pool.query(
+  const [filasRes, especialesRes, apartadosRes, periodosRes, notificacionesRes, ocupacionesRes, intenciones] = await Promise.all([
+    pool.query(
       `SELECT r.id_reservacion::text id,cp.id_compromiso_cupo::text cupo,a.id_evento::text evento,a.id_actividad::text actividad,
     b.id_cuenta::text titular,concat_ws(' ',c.nombres,c.primer_apellido,nullif(c.segundo_apellido,'')) nombre,c.correo,lr.codigo lugar,la.id_lugar_actividad::text asiento,
     er.nombre estado,r.confirmada_en,r.cancelada_en,ca.nombre causa,b.id_boleto_evento::text pase,b.codigo_qr,b.codigo_manual,
@@ -187,10 +188,8 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     LEFT JOIN ticket_trade."Cuenta" op ON op.id_cuenta=en.id_cuenta_operadora
     WHERE a.id_evento=ANY($1::bigint[])`,
       [ids],
-    )
-  ).rows;
-  const especiales = (
-    await pool.query(
+    ),
+    pool.query(
       `SELECT b.id_boleto_especial::text id,cp.id_compromiso_cupo::text cupo,a.id_evento::text evento,a.id_actividad::text actividad,
     lr.codigo lugar,la.id_lugar_actividad::text asiento,cl.nombre categoria,
     b.codigo_qr,b.codigo_manual,b.emitido_en,b.invalidado_en,b.motivo_invalidacion,
@@ -209,8 +208,50 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     WHERE a.id_evento=ANY($1::bigint[])
     ORDER BY b.id_boleto_especial DESC`,
       [ids],
-    )
-  ).rows;
+    ),
+    pool.query(
+      `SELECT ap.id_compromiso_cupo::text id,ap.id_cuenta::text titular,a.id_evento::text evento,a.id_actividad::text actividad,
+    ap.creado_en,ap.creado_en+interval '2 minutes' vence,
+    GREATEST(1, CEIL(EXTRACT(EPOCH FROM (ap.creado_en+interval '2 minutes' - CURRENT_TIMESTAMP))))::int AS segundos_restantes,
+    la.id_lugar_actividad::text asiento,lr.codigo lugar
+    FROM ticket_trade."Apartado" ap JOIN ticket_trade."EstadoApartado" ea USING(id_estado_apartado) JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo)
+    JOIN ticket_trade."Actividad" a USING(id_actividad) LEFT JOIN ticket_trade."AsignacionAsiento" aa USING(id_compromiso_cupo)
+    LEFT JOIN ticket_trade."LugarActividad" la USING(id_lugar_actividad) LEFT JOIN ticket_trade."LugarRecinto" lr USING(id_lugar_recinto)
+    WHERE ea.nombre='Vigente' AND ap.creado_en+interval '2 minutes'>CURRENT_TIMESTAMP AND a.id_evento=ANY($1::bigint[])`,
+      [ids],
+    ),
+    pool.query(
+      'SELECT clave id,to_char(inicio,\'YYYY-MM-DD\') inicio,to_char(fin,\'YYYY-MM-DD\') fin FROM ticket_trade."PeriodoEscolar" ORDER BY inicio',
+    ),
+    !u
+      ? Promise.resolve({ rows: [] as any[] })
+      : pool.query(
+          `SELECT id_notificacion::text id,
+                  CASE WHEN titulo='Aviso ficticio' AND mensaje='Mensaje de prueba' THEN 'Reservación confirmada' ELSE titulo END titulo,
+                  CASE WHEN titulo='Aviso ficticio' AND mensaje='Mensaje de prueba' THEN 'Tu lugar está confirmado. Consulta tu boleto QR y horario vigente en Mis boletos.' ELSE mensaje END mensaje,
+                  CASE WHEN tipo='disponibilidad' THEN '/eventos/' || referencia_destino
+                       WHEN referencia_destino='/mis-boletos' THEN '/mis-reservaciones'
+                       ELSE referencia_destino END enlace,
+                  creada_en fecha,(leida_en IS NOT NULL) leida
+           FROM ticket_trade."Notificacion"
+           WHERE id_cuenta_destinataria=$1 AND tipo NOT IN ('evento_operacion','evento_recinto_pendiente','evento_recinto_resuelto')
+           ORDER BY creada_en DESC,id_notificacion DESC`,
+          [u.id],
+        ),
+    !revisor
+      ? Promise.resolve({ rows: [] as any[] })
+      : pool.query(`SELECT a.id_actividad_interna::text id,
+      a.id_recinto::text "idRecinto",coalesce(d.titulo,'Clase u ocupación interna') titulo,coalesce(d.descripcion,'') descripcion,
+      to_char(a.inicio_vigencia,'YYYY-MM-DD') "fechaInicio",to_char(a.fin_vigencia,'YYYY-MM-DD') "fechaFin",
+      to_char(a.hora_inicio,'HH24:MI') "horaInicio",to_char(a.hora_fin,'HH24:MI') "horaFin",
+      coalesce(c.nombres,'Administración') responsable,d.creada_en "fechaCreacion",
+      CASE WHEN d.cancelada_en IS NULL THEN 'activa' ELSE 'cancelada' END estado
+      FROM ticket_trade."ActividadInterna" a LEFT JOIN infra.ocupacion_detalle d USING(id_actividad_interna)
+      LEFT JOIN ticket_trade."Cuenta" c ON c.id_cuenta=d.id_cuenta ORDER BY a.inicio_vigencia DESC,a.id_actividad_interna DESC`),
+    leerIntenciones(u?.id),
+  ]);
+  const filas = filasRes.rows;
+  const especiales = especialesRes.rows;
   const reservaciones = filas.map((r) => {
     const puede =
       r.titular === u?.id || autorizadoEvento(r.evento, r.organizador);
@@ -230,17 +271,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
       motivoCancelacion: puede ? r.causa || undefined : undefined,
     };
   });
-  const apartados = (
-    await pool.query(
-      `SELECT ap.id_compromiso_cupo::text id,ap.id_cuenta::text titular,a.id_evento::text evento,a.id_actividad::text actividad,
-    ap.creado_en,ap.creado_en+interval '2 minutes' vence,la.id_lugar_actividad::text asiento,lr.codigo lugar
-    FROM ticket_trade."Apartado" ap JOIN ticket_trade."EstadoApartado" ea USING(id_estado_apartado) JOIN ticket_trade."CompromisoCupo" cp USING(id_compromiso_cupo)
-    JOIN ticket_trade."Actividad" a USING(id_actividad) LEFT JOIN ticket_trade."AsignacionAsiento" aa USING(id_compromiso_cupo)
-    LEFT JOIN ticket_trade."LugarActividad" la USING(id_lugar_actividad) LEFT JOIN ticket_trade."LugarRecinto" lr USING(id_lugar_recinto)
-    WHERE ea.nombre='Vigente' AND ap.creado_en+interval '2 minutes'>CURRENT_TIMESTAMP AND a.id_evento=ANY($1::bigint[])`,
-      [ids],
-    )
-  ).rows.map((r) => ({
+  const apartados = apartadosRes.rows.map((r) => ({
     id: "apartado-" + r.id,
     idEvento: r.evento,
     idFechaEvento: r.actividad,
@@ -252,6 +283,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     estado: "apartado_temporal",
     fechaCreacion: r.creado_en,
     tiempoExpiracionApartado: new Date(r.vence).getTime(),
+    segundosRestantes: r.segundos_restantes,
   }));
   const boletos = [
     ...filas
@@ -273,7 +305,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
           correoUsuario: r.correo,
           tituloEvento: e?.titulo || "",
           fechaEvento: f?.fecha || "",
-          horaEvento: f?.horaInicio || "",
+          horaEvento: f ? `${f.horaInicio} - ${f.horaFin}` : "",
           nombreRecinto:
             recintos.find((x) => x.id === f?.idRecinto)?.nombre || "",
           etiquetaAsiento: r.lugar,
@@ -385,39 +417,15 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
       Date.parse(String(b.fechaEscaneo || "")) -
       Date.parse(String(a.fechaEscaneo || "")),
   );
-  const periodos = (
-    await pool.query(
-      "SELECT clave id,to_char(inicio,'YYYY-MM-DD') inicio,to_char(fin,'YYYY-MM-DD') fin FROM ticket_trade.\"PeriodoEscolar\" ORDER BY inicio",
-    )
-  ).rows.map((p) => ({ ...p, fuente: "Calendario académico institucional" }));
-  const notificaciones = !u
-    ? []
-    : (
-        await pool.query(
-          `SELECT id_notificacion::text id,
-                  CASE WHEN titulo='Aviso ficticio' AND mensaje='Mensaje de prueba' THEN 'Reservación confirmada' ELSE titulo END titulo,
-                  CASE WHEN titulo='Aviso ficticio' AND mensaje='Mensaje de prueba' THEN 'Tu lugar está confirmado. Consulta tu boleto QR y horario vigente en Mis boletos.' ELSE mensaje END mensaje,
-                  CASE WHEN tipo='disponibilidad' THEN '/eventos/' || referencia_destino
-                       WHEN referencia_destino='/mis-boletos' THEN '/mis-reservaciones'
-                       ELSE referencia_destino END enlace,
-                  creada_en fecha,(leida_en IS NOT NULL) leida
-           FROM ticket_trade."Notificacion"
-           WHERE id_cuenta_destinataria=$1 AND tipo NOT IN ('evento_operacion','evento_recinto_pendiente','evento_recinto_resuelto')
-           ORDER BY creada_en DESC,id_notificacion DESC`,
-          [u.id],
-        )
-      ).rows;
+  const periodos = periodosRes.rows.map((p) => ({
+    ...p,
+    fuente: "Calendario académico institucional",
+  }));
+  const notificaciones = notificacionesRes.rows;
   return {
     listaEventos: eventos,
     listaRecintos: recintos,
-    listaOcupacionesInternas: revisor ? (await pool.query(`SELECT a.id_actividad_interna::text id,
-      a.id_recinto::text "idRecinto",coalesce(d.titulo,'Clase u ocupación interna') titulo,coalesce(d.descripcion,'') descripcion,
-      to_char(a.inicio_vigencia,'YYYY-MM-DD') "fechaInicio",to_char(a.fin_vigencia,'YYYY-MM-DD') "fechaFin",
-      to_char(a.hora_inicio,'HH24:MI') "horaInicio",to_char(a.hora_fin,'HH24:MI') "horaFin",
-      coalesce(c.nombres,'Administración') responsable,d.creada_en "fechaCreacion",
-      CASE WHEN d.cancelada_en IS NULL THEN 'activa' ELSE 'cancelada' END estado
-      FROM ticket_trade."ActividadInterna" a LEFT JOIN infra.ocupacion_detalle d USING(id_actividad_interna)
-      LEFT JOIN ticket_trade."Cuenta" c ON c.id_cuenta=d.id_cuenta ORDER BY a.inicio_vigencia DESC,a.id_actividad_interna DESC`)).rows : [],
+    listaOcupacionesInternas: ocupacionesRes.rows,
     listaSolicitudes: solicitudes,
     listaArreglos: arreglos,
     listaReservaciones: [...reservaciones, ...apartados],
@@ -426,7 +434,7 @@ export async function leerEstado(u: any, eventoEnlace?: string) {
     listaBloqueos: configuracion.bloqueos,
     listaNotificaciones: notificaciones,
     listaEspera: [],
-    listaIntencionesAsistencia: await leerIntenciones(u?.id),
+    listaIntencionesAsistencia: intenciones,
     listaClasesRegulares: [],
     calendarioRevision: configuracion.calendario,
     periodos,

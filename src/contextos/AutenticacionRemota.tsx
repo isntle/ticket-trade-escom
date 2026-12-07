@@ -1,4 +1,5 @@
 import { ContextoAutenticacion } from "./almacenes.js";
+import { useNotificaciones } from "./NotificacionesContexto.js";
 import React, { useEffect, useRef, useState } from "react";
 import type {
   DatosRegistroUsuario,
@@ -26,6 +27,7 @@ export function ProveedorAutenticacionRemota({
 }: {
   children: React.ReactNode;
 }) {
+  const { mostrarNotificacion } = useNotificaciones();
   const [usuario, setUsuario] = useState<Usuario | null>(null),
     [usuarios, setUsuarios] = useState<Usuario[]>([]),
     [rol, setRol] = useState<RolUsuario>("asistente");
@@ -40,6 +42,7 @@ export function ProveedorAutenticacionRemota({
   const ultimaLectura = useRef(0);
   const sesionConsultada = useRef(false);
   const fallosLectura = useRef(0);
+  const demoSolicitada = useRef(false);
 
   async function refrescar() {
     const orden = ++secuencia.current;
@@ -47,7 +50,7 @@ export function ProveedorAutenticacionRemota({
     const opciones = { signal: AbortSignal.timeout(15_000) };
     lecturasActivas.current++;
     try {
-      const sesion = await api<{ usuario: Usuario }>("/auth/yo", opciones).catch((e) => {
+      const sesion = await api<{ usuario: Usuario | null }>("/auth/sesion", opciones).catch((e) => {
         if (e instanceof ErrorApi && e.estado === 401) return null;
         throw e;
       });
@@ -78,7 +81,10 @@ export function ProveedorAutenticacionRemota({
       ]);
       if (esVigente()) {
         if (periodosLeidos.status === "fulfilled") setPeriodos(periodosLeidos.value);
-        if (demo.status === "fulfilled") setUsuariosPresentacion(demo.value);
+        if (demo.status === "fulfilled") {
+          if (modoDemostracionActivo()) demoSolicitada.current = true;
+          setUsuariosPresentacion(demo.value.map(persona => ({ ...persona, rolActivo: principal(persona) })));
+        }
         if (directorio.status === "fulfilled") {
           setUsuarios(directorio.value.map(persona => ({ ...persona, rolActivo: principal(persona) })));
         }
@@ -104,12 +110,19 @@ export function ProveedorAutenticacionRemota({
     vigente.current = true;
     consultarSesion();
     const detener = suscribirActualizacionVisible(() => {
-      if (!lecturasActivas.current && Date.now() - ultimaLectura.current >= 15_000) consultarSesion();
-    }, 30_000);
+      if (!lecturasActivas.current && Date.now() - ultimaLectura.current >= 45_000) consultarSesion();
+    }, 60_000);
+    const alNavegar = () => {
+      if (modoDemostracionActivo() && !demoSolicitada.current && !lecturasActivas.current) consultarSesion();
+    };
+    window.addEventListener("tt:navegacion", alNavegar);
+    window.addEventListener("popstate", alNavegar);
     return () => {
       vigente.current = false;
       secuencia.current++;
       detener();
+      window.removeEventListener("tt:navegacion", alNavegar);
+      window.removeEventListener("popstate", alNavegar);
     };
   }, []);
   const operacion = async (ruta: string, datos?: unknown) => {
@@ -200,6 +213,8 @@ export function ProveedorAutenticacionRemota({
         password: d.password,
         boleta: d.boleta,
         rfc: d.rfc || d.numeroEmpleado,
+        nombreOrganizacion: d.nombreOrganizacion,
+        puestoContacto: d.puestoContacto,
         rol:
           d.afiliacion === "alumno"
             ? "Estudiante"
@@ -287,10 +302,12 @@ export function ProveedorAutenticacionRemota({
           },
         );
         if (r.exito) {
+          limpiarBoletosOffline();
           setUsuario(null);
           setRol("asistente");
           setUsuarios([]);
           cuentaRef.current = null;
+          window.dispatchEvent(new Event("tt:datos-remotos"));
         }
         return {
           exito: !!r.exito,
@@ -365,6 +382,17 @@ export function ProveedorAutenticacionRemota({
         "La pausa de envíos de verificación no tiene persistencia en la base de datos remota. Función no disponible en modo conectado.",
     }),
   };
+  useEffect(() => {
+    if (!listo || !error) return;
+    mostrarNotificacion(
+      "Aviso de sesión",
+      sesionConsultada.current
+        ? "No se pudo actualizar la sesión. Se conserva la vista actual."
+        : error,
+      "advertencia",
+    );
+    setError("");
+  }, [listo, error, mostrarNotificacion]);
   if (!listo)
     return (
       <p role="status" className="p-10 text-center text-sm text-neutral-500">
@@ -375,12 +403,6 @@ export function ProveedorAutenticacionRemota({
     <ContextoAutenticacion.Provider
       value={acciones as unknown as TipoAutenticacion}
     >
-      {error && (
-        <div role="status" className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          <p>{sesionConsultada.current ? "No se pudo actualizar la sesión. Se conserva la vista actual." : error}</p>
-          <button type="button" className="font-semibold underline" onClick={consultarSesion}>Volver a consultar</button>
-        </div>
-      )}
       {children}
     </ContextoAutenticacion.Provider>
   );

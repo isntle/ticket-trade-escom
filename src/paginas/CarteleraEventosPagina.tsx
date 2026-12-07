@@ -232,7 +232,7 @@ export const CarteleraEventosPagina: React.FC<PropiedadesCarteleraEventos> = ({
                 className="group relative bg-white rounded-3xl border border-neutral-300 overflow-hidden shadow-sm hover:shadow-lg transition-all cursor-pointer grid grid-cols-1 lg:grid-cols-12"
               >
                 {/* Imagen del Evento */}
-                <div className="lg:col-span-5 h-64 lg:h-auto relative overflow-hidden bg-neutral-900">
+                <div className="lg:col-span-5 h-64 lg:h-80 relative overflow-hidden bg-neutral-900">
                   {eventoDestacado.urlImagen && (
                     <img
                       src={eventoDestacado.urlImagen}

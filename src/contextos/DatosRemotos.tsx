@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ContextoDatosTipo } from "./DatosContexto.js";
 import { ContextoDatos } from "./almacenes.js";
 import { useAutenticacion } from "./AutenticacionContexto.js";
+import { useNotificaciones } from "./NotificacionesContexto.js";
 import { suscribirActualizacionVisible } from "../servicios/actualizacionVisible.js";
 import { transporteApi, ErrorApi, esFalloTemporal } from "../servicios/http.js";
 import { tokenEnlacePrivado } from '../servicios/enlacePrivado.js';
@@ -62,6 +63,7 @@ function DatosDeSesion({ children, usuarioActual }: {
   children: React.ReactNode;
   usuarioActual: Usuario | null | undefined;
 }) {
+  const { mostrarNotificacion } = useNotificaciones();
   const agendaRemota = useMemo(() => crearAlmacenDisponibilidad(), []);
   useEffect(() => () => agendaRemota.limpiar(), [agendaRemota]);
   const [estado, setEstado] = useState<any>(vacio),
@@ -95,7 +97,15 @@ function DatosDeSesion({ children, usuarioActual }: {
         }
       }
       if (montado.current && orden === secuencia.current) {
-        ultimaLecturaCorrecta.current = Date.now();
+        const ahoraLocal = Date.now();
+        if (Array.isArray(nuevo.listaReservaciones)) {
+          nuevo.listaReservaciones = nuevo.listaReservaciones.map((r: any) =>
+            r.estado === "apartado_temporal" && typeof r.segundosRestantes === "number" && r.segundosRestantes > 0
+              ? { ...r, tiempoExpiracionApartado: ahoraLocal + r.segundosRestantes * 1000 }
+              : r,
+          );
+        }
+        ultimaLecturaCorrecta.current = ahoraLocal;
         fallosEnSegundoPlano.current = 0;
         estadoRef.current = nuevo;
         setEstado(nuevo);
@@ -127,10 +137,10 @@ function DatosDeSesion({ children, usuarioActual }: {
     montado.current = true;
     const refrescar = () => void cargar().catch(() => {});
     const refrescarEnSegundoPlano = () => {
-      if (lecturasActivas.current === 0 && Date.now() - ultimaLecturaCorrecta.current >= 15_000) void cargar(undefined, true).catch(() => {});
+      if (lecturasActivas.current === 0 && Date.now() - ultimaLecturaCorrecta.current >= 45_000) void cargar(undefined, true).catch(() => {});
     };
     refrescar();
-    const detener = suscribirActualizacionVisible(refrescarEnSegundoPlano, 15_000);
+    const detener = suscribirActualizacionVisible(refrescarEnSegundoPlano, 45_000);
     window.addEventListener("tt:datos-remotos", refrescar);
     const refrescarEnlace = () => {
       const ruta = window.location.pathname.match(/^\/eventos\/([^/]+)(?:\/reservar)?\/?$/);
@@ -182,24 +192,35 @@ function DatosDeSesion({ children, usuarioActual }: {
     const idArchivoCartel = await guardarCartelRemoto(
       d.urlImagen,
       d.nombreBanner,
+      d.idArchivoCartel,
     );
     let itinerarios = d.itinerarios;
     if (Array.isArray(itinerarios)) {
       itinerarios = await Promise.all(
-        itinerarios.map(async (i: any) => ({
-          ...i,
-          idArchivo: await guardarCartelRemoto(i.urlImagen, i.nombreArchivo),
-        }))
+        itinerarios.map(async (i: any) => {
+          const idArchivo = await guardarCartelRemoto(
+            i.urlImagen,
+            i.nombreArchivo,
+            i.idArchivo,
+          );
+          return {
+            fecha: i.fecha,
+            nombreArchivo: i.nombreArchivo,
+            idArchivo,
+          };
+        })
       );
     }
     const idArchivoDocumento = await guardarArchivoRemoto(
       d.urlDocumento,
       d.nombreDocumento || "documento_respaldo.pdf",
     );
+    // Quitar data URLs base64 del JSON porque los binarios ya se subieron a /api/archivos.
+    const { urlImagen: _ui, urlDocumento: _ud, ...datosLimpios } = d;
     const r = await api<any>("/organizacion/solicitudes", {
       metodo: "POST",
       datos: {
-        ...d,
+        ...datosLimpios,
         idArchivoCartel,
         itinerarios,
         idArchivoDocumento,
@@ -294,8 +315,9 @@ function DatosDeSesion({ children, usuarioActual }: {
     crearEventoInstitucionalDirecto: async (datos: Partial<Evento>) => {
       const idArchivoCartel = await guardarCartelRemoto(datos.urlImagen);
       if (!idArchivoCartel) throw new Error('Adjunta el cartel del evento antes de publicar.');
+      const { urlImagen: _ui, ...datosLimpios } = datos;
       const respuesta = await api<{id: string}>('/organizacion/eventos-institucionales', {
-        metodo: 'POST', datos: { ...datos, idArchivoCartel },
+        metodo: 'POST', datos: { ...datosLimpios, idArchivoCartel },
       });
       await actualizarTrasGuardar();
       return { ...datos, id: respuesta.id } as Evento;
@@ -324,27 +346,42 @@ function DatosDeSesion({ children, usuarioActual }: {
       version: number,
     ) =>
       intentar(async () => {
+        const previa = estadoRef.current.listaSolicitudes.find(
+          (s: any) => s.id === id,
+        );
         const cartel = await guardarCartelRemoto(
           cambios.urlImagen,
           cambios.nombreBanner,
+          cambios.urlImagen && cambios.urlImagen === previa?.urlImagen
+            ? previa?.idArchivoCartel
+            : cambios.idArchivoCartel,
         );
         let itinerarios = cambios.itinerarios;
         if (Array.isArray(itinerarios)) {
           itinerarios = await Promise.all(
-            itinerarios.map(async (i: any) => ({
-              ...i,
-              idArchivo: await guardarCartelRemoto(i.urlImagen, i.nombreArchivo),
-            }))
+            itinerarios.map(async (i: any) => {
+              const idArchivo = await guardarCartelRemoto(
+                i.urlImagen,
+                i.nombreArchivo,
+                i.idArchivo,
+              );
+              return {
+                fecha: i.fecha,
+                nombreArchivo: i.nombreArchivo,
+                idArchivo,
+              };
+            })
           );
         }
         const idArchivoDocumento = await guardarArchivoRemoto(
           cambios.urlDocumento,
           cambios.nombreDocumento || "documento_respaldo.pdf",
         );
+        const { urlImagen: _ui, urlDocumento: _ud, ...cambiosLimpios } = cambios;
         await api("/organizacion/solicitudes/" + id, {
           metodo: "PATCH",
           datos: {
-            ...cambios,
+            ...cambiosLimpios,
             idArchivoCartel: cartel,
             itinerarios,
             idArchivoDocumento,
@@ -382,12 +419,18 @@ function DatosDeSesion({ children, usuarioActual }: {
           datos: {
             idActividad,
             token: tokenEnlacePrivado(idEvento),
+            reemplazar: true,
             idLugar:
               actividad?.modalidadAsistencia === "controlado"
                 ? idAsiento
                 : undefined,
           },
         });
+        const segundos =
+          typeof r.segundosRestantes === "number" && r.segundosRestantes > 0
+            ? r.segundosRestantes
+            : Math.max(1, Math.ceil((Date.parse(r.vence) - Date.now()) / 1000));
+        const expiracionLocal = Date.now() + segundos * 1000;
         const reservacion = {
           id: "apartado-" + r.id,
           idEvento,
@@ -395,22 +438,29 @@ function DatosDeSesion({ children, usuarioActual }: {
           idUsuario,
           nombreUsuario: usuarioActual.nombre,
           correoUsuario: usuarioActual.correo,
-          fechaCreacion: new Date(Date.parse(r.vence) - 120_000).toISOString(),
+          fechaCreacion: new Date(expiracionLocal - 120_000).toISOString(),
           idAsiento: actividad?.modalidadAsistencia === "controlado" ? idAsiento : undefined,
           etiquetaAsiento: etiqueta,
           estado: "apartado_temporal",
-          tiempoExpiracionApartado: Date.parse(r.vence),
+          tiempoExpiracionApartado: expiracionLocal,
         };
         const estadoConApartado = {
           ...estadoRef.current,
           listaReservaciones: [
-            ...estadoRef.current.listaReservaciones.filter((x: any) => x.id !== reservacion.id),
+            ...estadoRef.current.listaReservaciones.filter(
+              (x: any) =>
+                x.id !== reservacion.id &&
+                !(
+                  x.idUsuario === idUsuario &&
+                  x.idFechaEvento === idActividad &&
+                  x.estado === "apartado_temporal"
+                ),
+            ),
             reservacion,
           ],
         };
         estadoRef.current = estadoConApartado;
         setEstado(estadoConApartado);
-        void actualizarTrasGuardar();
         return { exito: true, reservacion };
       }, false),
     liberarApartadoAsiento: (id: string) =>
@@ -419,7 +469,15 @@ function DatosDeSesion({ children, usuarioActual }: {
           "/taquilla/apartados/" + id.replace(/^apartado-/, "") + "/liberacion",
           { metodo: "POST", datos: {} },
         );
-        await actualizarTrasGuardar();
+        const idNormalizado = id.startsWith("apartado-") ? id : "apartado-" + id;
+        const estadoSinApartado = {
+          ...estadoRef.current,
+          listaReservaciones: estadoRef.current.listaReservaciones.filter(
+            (x: any) => x.id !== id && x.id !== idNormalizado,
+          ),
+        };
+        estadoRef.current = estadoSinApartado;
+        setEstado(estadoSinApartado);
         return { exito: true };
       }, false),
     confirmarReservacion: (id: string) =>
@@ -598,9 +656,29 @@ function DatosDeSesion({ children, usuarioActual }: {
     actualizarEvento: (id: string, parcial: any, versionEsperada: string) => intentar(async () => {
       const original=JSON.parse(versionEsperada);
       const datos={...parcial};
+      delete datos.versionOriginal;
       if (JSON.stringify(datos.ponentes) === JSON.stringify(original.ponentes)) delete datos.ponentes;
-      if(parcial.itinerarios)datos.itinerarios=await Promise.all(parcial.itinerarios.map(async(i:any)=>({...i,idArchivo:await guardarCartelRemoto(i.urlImagen,i.nombreArchivo)})));
-      if(Object.prototype.hasOwnProperty.call(parcial,'urlImagen') && parcial.urlImagen!==original.urlImagen) datos.idArchivoCartel=await guardarCartelRemoto(parcial.urlImagen);
+      if (parcial.itinerarios !== undefined) {
+        if (JSON.stringify(parcial.itinerarios) === JSON.stringify(original.itinerarios)) {
+          delete datos.itinerarios;
+        } else {
+          datos.itinerarios = await Promise.all(
+            parcial.itinerarios.map(async (i: any) => ({
+              fecha: i.fecha,
+              nombreArchivo: i.nombreArchivo,
+              idArchivo: await guardarCartelRemoto(i.urlImagen, i.nombreArchivo, i.idArchivo),
+            })),
+          );
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(parcial, 'urlImagen') && parcial.urlImagen !== original.urlImagen) {
+        datos.idArchivoCartel = await guardarCartelRemoto(
+          parcial.urlImagen,
+          undefined,
+          parcial.idArchivoCartel,
+        );
+      }
+      delete datos.urlImagen;
       await api('/organizacion/eventos/'+id,{metodo:'PATCH',datos:{parcial:datos,version:original.versionServidor,motivo:parcial.historialCambios?.at(-1)?.motivo}});
       await actualizarTrasGuardar(); return {exito:true};
     }),
@@ -624,19 +702,31 @@ function DatosDeSesion({ children, usuarioActual }: {
       return clave in obj ? obj[clave as string] : noDisponible;
     },
   }) as unknown as ContextoDatosTipo;
-  const aviso = (errorLectura || error) && (
-    <div
-      role="alert"
-      className={`m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm ${error ? "border-rose-200 bg-rose-50 text-rose-800" : "border-neutral-200 bg-white text-neutral-800"}`}
-    >
-      <p>{listo && !error ? "Se muestran los últimos datos disponibles. " : ""}{textoParaUsuario(errorLectura || error)}</p>
-      <button type="button" className="font-semibold underline" onClick={reconsultar}>
-        Volver a consultar
-      </button>
-    </div>
-  );
+  useEffect(() => {
+    if (!listo || !errorLectura) return;
+    mostrarNotificacion(
+      "Aviso de sincronización",
+      "Se muestran los últimos datos disponibles. " + textoParaUsuario(errorLectura),
+      "advertencia",
+    );
+    setErrorLectura("");
+  }, [listo, errorLectura, mostrarNotificacion]);
+  useEffect(() => {
+    if (!error) return;
+    setError("");
+  }, [error]);
   if (!listo) {
-    return aviso || (
+    if (errorLectura) {
+      return (
+        <div role="alert" className="mx-auto my-12 max-w-lg rounded-2xl border border-neutral-200 bg-white p-6 text-center text-sm text-neutral-800 shadow-xs">
+          <p>{textoParaUsuario(errorLectura)}</p>
+          <button type="button" className="mt-4 rounded-xl bg-[#7a132b] px-4 py-2 text-xs font-bold text-white" onClick={reconsultar}>
+            Volver a consultar
+          </button>
+        </div>
+      );
+    }
+    return (
       <p role="status" className="p-10 text-center text-sm text-neutral-500">
         Cargando Ticket Trade…
       </p>
@@ -644,7 +734,6 @@ function DatosDeSesion({ children, usuarioActual }: {
   }
   return (
     <ContextoDatos.Provider value={puente}>
-      {aviso}
       {children}
     </ContextoDatos.Provider>
   );

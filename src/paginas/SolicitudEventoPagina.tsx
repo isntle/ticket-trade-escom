@@ -1,4 +1,5 @@
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
+import { apiActiva } from "../servicios/modoDatos";
 import { afiliacionLegible } from "../utilidades/afiliacion";
 import './SolicitudEventoPagina.css';
 import { identidadHabilitadaParaOrganizar } from "../dominio/facultadOrganizar.js";
@@ -296,12 +297,15 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
   const prepararDocumento = async (archivo?: File) => {
     setErrorDocumento("");
     if (!archivo) return;
-    if (
-      !["application/pdf", "image/jpeg", "image/png"].includes(archivo.type) ||
-      archivo.size > 1024 * 1024
-    ) {
+    const tipoValido =
+      ["application/pdf", "image/jpeg", "image/png"].includes(archivo.type) ||
+      (!archivo.type && /\.(pdf|jpe?g|png)$/i.test(archivo.name));
+    const limiteBytes = apiActiva ? 4 * 1024 * 1024 : 1024 * 1024;
+    if (!tipoValido || archivo.size <= 0 || archivo.size > limiteBytes) {
       setErrorDocumento(
-        "Selecciona un PDF, JPEG o PNG de máximo 1 MiB para conservarlo en el almacenamiento local.",
+        apiActiva
+          ? "Selecciona un PDF, JPEG o PNG de máximo 4 MiB."
+          : "Selecciona un PDF, JPEG o PNG de máximo 1 MiB para conservarlo en el almacenamiento local.",
       );
       return;
     }
@@ -329,11 +333,12 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
       navigate("/organizador");
       return;
     }
+    const estadosEditables = apiActiva
+      ? ["borrador", "requiere_correccion"]
+      : ["borrador", "en_revision", "requiere_correccion"];
     if (
       solicitudEnEdicion &&
-      !["borrador", "en_revision", "requiere_correccion"].includes(
-        solicitudEnEdicion.estado,
-      )
+      !estadosEditables.includes(solicitudEnEdicion.estado)
     ) {
       mostrarNotificacion(
         "Edición no disponible",
@@ -621,7 +626,7 @@ export const SolicitudEventoPagina: React.FC<PropiedadesSolicitudEvento> = ({
     navigate(`/organizador/solicitudes/${borrador.id}`);
   };
 
-  if (!usuarioActual || !usuarioActual.correoConfirmado || !identidadHabilitadaParaOrganizar(usuarioActual) || restriccionIdentidadVigente(usuarioActual)) {
+  if (!usuarioActual || !usuarioActual.correoConfirmado || !identidadHabilitadaParaOrganizar(usuarioActual) || (!solicitudEnEdicion && restriccionIdentidadVigente(usuarioActual))) {
     const rutaRetorno = '/solicitar-evento';
     const correoPendiente = usuarioActual && !usuarioActual.correoConfirmado;
     const enRevision = usuarioActual?.estadoExpediente === 'en_revision';

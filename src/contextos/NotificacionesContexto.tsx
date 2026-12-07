@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { CheckCircle2, AlertCircle, Info, X, XCircle } from 'lucide-react';
-import { textoParaUsuario } from '../utilidades/textoParaUsuario';
+import { textoParaUsuario } from '../utilidades/textoParaUsuario.js';
 
 export type TipoNotificacion = 'exito' | 'advertencia' | 'error' | 'informacion';
 

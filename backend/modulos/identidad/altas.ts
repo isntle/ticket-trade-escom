@@ -51,6 +51,60 @@ routerAltas.post('/usuarios/:id/invitacion',exigirSesion,ruta(async(req,res)=>{
   res.json({datos:{exito:true,mensaje:'Se generó una nueva invitación. El enlace anterior dejó de ser válido.'}});
 }));
 
+routerAltas.post('/usuarios/:id/confirmar-correo',exigirSesion,ruta(async(req,res)=>{
+  if(!res.locals.usuario.roles.includes('admin')) fallo('Solo Administración puede confirmar cuentas manualmente.',403);
+  const id=idEntero(req.params.id);
+  await conTransaccion(async c=>{
+    const q=await c.query(
+      `SELECT c.id_cuenta,c.correo_confirmado_en,c.contrasena_hash,e.nombre AS estado
+       FROM ticket_trade."Cuenta" c JOIN ticket_trade."EstadoCuenta" e USING(id_estado_cuenta)
+       WHERE c.id_cuenta=$1 FOR UPDATE OF c`,
+      [id],
+    );
+    const cuenta=q.rows[0];
+    if(!cuenta) fallo('Cuenta no encontrada.',404);
+    if(cuenta.estado==='Desactivada') fallo('La cuenta está desactivada. Reactívala antes de confirmar su correo.',409);
+    if(cuenta.contrasena_hash===null) fallo('Esta cuenta aún debe definir su contraseña mediante su enlace de invitación.',409);
+    await c.query(
+      `UPDATE ticket_trade."Cuenta"
+       SET correo_confirmado_en=COALESCE(correo_confirmado_en,clock_timestamp()),
+           id_estado_cuenta=CASE
+             WHEN id_estado_cuenta=(SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Pendiente de activación')
+             THEN (SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Activa')
+             ELSE id_estado_cuenta
+           END
+       WHERE id_cuenta=$1`,
+      [id],
+    );
+    await c.query(
+      `INSERT INTO ticket_trade."Notificacion"(id_cuenta_destinataria,tipo,titulo,mensaje,creada_en,referencia_destino)
+       VALUES($1,'correo_confirmado_admin','Correo confirmado por Administración','Tu correo fue confirmado administrativamente. Ya puedes iniciar sesión y reservar en eventos.',clock_timestamp(),'/perfil')`,
+      [id],
+    );
+  });
+  res.json({datos:{exito:true,mensaje:'Correo confirmado manualmente. La cuenta ya está activa para iniciar sesión.'}});
+}));
+
+routerAltas.post('/usuarios/:id/reenviar-confirmacion',exigirSesion,ruta(async(req,res)=>{
+  if(!res.locals.usuario.roles.includes('admin')) fallo('Solo Administración puede reenviar enlaces de confirmación.',403);
+  validarCorreoServicio();
+  const id=idEntero(req.params.id);
+  await conTransaccion(async c=>{
+    const u=(await c.query(
+      `SELECT c.correo,c.correo_confirmado_en,c.contrasena_hash,e.nombre AS estado
+       FROM ticket_trade."Cuenta" c JOIN ticket_trade."EstadoCuenta" e USING(id_estado_cuenta)
+       WHERE c.id_cuenta=$1 FOR UPDATE OF c`,
+      [id],
+    )).rows[0];
+    if(!u) fallo('Cuenta no encontrada.',404);
+    if(u.estado==='Desactivada') fallo('La cuenta está desactivada.',409);
+    if(u.contrasena_hash===null) fallo('Esta cuenta es una invitación pendiente; usa «Reenviar invitación».',409);
+    if(u.correo_confirmado_en) fallo('El correo de esta cuenta ya está confirmado.',409);
+    await crearToken(c,id,u.correo,'Confirmación de correo');
+  });
+  res.json({datos:{exito:true,mensaje:'Se envió un nuevo enlace de confirmación al correo del usuario.'}});
+}));
+
 routerAltas.post('/activar-cuenta',ruta(async(req,res)=>{
   const password=texto(req.body?.password,'la contraseña',1024);
   const evalPass=evaluarRequisitosContrasena(password);
@@ -58,7 +112,7 @@ routerAltas.post('/activar-cuenta',ruta(async(req,res)=>{
   const hash=await hashContrasena(password);
   await conTransaccion(async c=>{
     const t=await consumirToken(c,req.body?.token,'Confirmación de correo');
-    const r=await c.query(`UPDATE ticket_trade."Cuenta" SET contrasena_hash=$1,correo_confirmado_en=clock_timestamp(),id_estado_cuenta=(SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Activa') WHERE id_cuenta=$2 AND correo=$3 AND contrasena_hash IS NULL AND id_estado_cuenta=(SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Pendiente de activación') RETURNING id_cuenta`,[hash,t.id,t.correo]);
+    const r=await c.query(`UPDATE ticket_trade."Cuenta" SET contrasena_hash=$1,correo_confirmado_en=clock_timestamp(),id_estado_cuenta=(SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Activa') WHERE id_cuenta=$2 AND lower(correo)=lower($3) AND contrasena_hash IS NULL AND id_estado_cuenta=(SELECT id_estado_cuenta FROM ticket_trade."EstadoCuenta" WHERE nombre='Pendiente de activación') RETURNING id_cuenta`,[hash,t.id,t.correo]);
     if(!r.rowCount) fallo('Esta invitación no está disponible. Solicita a Administración que revise el estado de la cuenta.',409);
   });
   res.json({datos:{exito:true,mensaje:'Tu cuenta quedó activada y tu correo confirmado. Ya puedes iniciar sesión.'}});

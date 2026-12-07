@@ -13,10 +13,11 @@
 ## 1. Visión General del Producto
 
 Ticket Trade gestiona el ciclo completo de los eventos celebrados en ESCOM:
-1. **01. Identidad y Perfiles:** Registro institucional, confirmación por correo, carga privada de PDF de verificación documental, revisión por Subdirección, restricciones y notificaciones en campana (`/api/estado`).
-2. **02. Organización y Recintos:** Solicitud de eventos (ordinaria y extraordinaria `< 168 h`), validación de disponibilidad y separación de 30 minutos entre actividades, dictamen de Subdirección, distribución de lugares por actividad (Asistente, VIP, Staff, Bloqueado) y publicación.
-3. **03. Motor de Taquilla:** Cartelera (Público, Interno IPN, Privado por enlace), modalidades (Libre, Registro sin asiento, Reservación con lugar asignado), mapa interactivo con apartado temporal de **2 minutos**, emisión de boleto digital QR/PDF y avisos de liberación de cupo.
-4. **04. Check-In:** Escáner QR y captura manual para personal de acceso (Staff), rechazo de boletos cancelados/reutilizados y mapa de ocupabilidad en vivo.
+1. **01. Identidad y Perfiles:** Registro institucional (validación estricta de boleta IPN y RFC), confirmación por correo, carga privada de PDF de verificación documental (compatible con horarios/constancias del SAES), revisión/revocación por Subdirección, bloqueo por 5 intentos fallidos de login, sesiones con expiración (60 min inactividad / 12 h absolutas), restricciones y notificaciones en campana (`/api/estado`).
+2. **02. Organización y Recintos:** Solicitud de eventos (ordinaria y extraordinaria `< 168 h`) con cartel e itinerarios por día, validación de disponibilidad y separación de 30 minutos entre actividades, dictamen de Subdirección, distribución de lugares por actividad (Asistente, VIP, Staff, Bloqueado), publicación, exportación a Excel (2 hojas) y emisión automática por correo de boletos especiales con QR + `.ics`.
+3. **03. Motor de Taquilla:** Cartelera (Público, Interno IPN, Privado por enlace) con control de público permitido en backend, modalidades (Libre, Registro sin asiento, Reservación con lugar asignado), mapa interactivo con apartado temporal de **2 minutos**, consulta de afluencia en solo lectura con boleto activo y cancelación voluntaria (regla de 24 h), boleto digital QR/PDF, exportación a calendario (`.ics`), caché offline + **Modo puerta** (alto contraste con *Wake Lock*) y avisos de liberación de cupo.
+4. **04. Check-In y Auditoría:** Escáner QR y captura manual con límite de tasa (20 intentos/min) para Staff y Organizador titular (`RF-22`), feedback sonoro/háptico, contador en vivo, mapa de ocupabilidad y **bitácora institucional unificada** (`/admin/bitacora`).
+5. **05. Modo Pruebas de Usabilidad (`?pruebas=1`):** Dock flotante en tiempo real con 3 rutas de misiones guiadas (Asistente, Organizador, Subdirección/Admin), cronómetro, dictado por voz, encuesta Likert 1–5 (SUS + Funcionalidad) y paneles de resultados (`/pruebas/panel` y `/pruebas/resultados`).
 
 ---
 
@@ -166,9 +167,11 @@ Contraseña en modo local aislado: `Password123!`
 /organizador/eventos/:id/fechas/:dateId/arreglos   -> Distribución de lugares por actividad (Asistente, VIP, Staff, Bloqueado)
 /organizador/eventos/:id/boletos-especiales        -> Emisión e invalidación de boletos especiales
 /organizador/eventos/:id/inscripciones             -> Gestión de inscripciones
-/organizador/eventos/:id/taquilla-participacion    -> Reporte y exportación CSV de participantes
+/organizador/eventos/:id/taquilla-participacion    -> Reporte y exportación Excel (.xlsx) de participantes
 
 /subdireccion · /subdireccion/verificaciones       -> Solicitudes de eventos, agenda y revisión de expedientes
-/staff/checkin · /staff/ocupacion · /staff/historial -> Escáner QR, ocupabilidad en vivo e historial
-/admin · /admin/recintos · /admin/ocupaciones      -> Usuarios, periodos escolares, jefaturas y recintos
+/staff · /staff/checkin · /staff/ocupacion · /staff/historial -> Escáner QR, ocupabilidad en vivo e historial
+/admin · /admin/bitacora · /admin/recintos · /admin/ocupaciones -> Usuarios, bitácora institucional, periodos y recintos
+/eventos?demo=1&pruebas=1                          -> Modo pruebas de usabilidad en tiempo real (aislado)
+/pruebas/panel · /pruebas/resultados               -> Panel de métricas SUS, gráficas y resultados privados (Admin)
 ```

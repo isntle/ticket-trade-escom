@@ -199,7 +199,7 @@ function usarIdentidad() {
     const verificarSesionRemota = async () => {
       try {
         if (!apiActiva || typeof fetch === 'undefined') return;
-        const res = await fetch('/api/auth/yo', { credentials: 'same-origin' });
+        const res = await fetch('/api/auth/sesion', { credentials: 'same-origin' });
         if (res.ok) {
           const data = await res.json();
           if (data?.datos?.usuario) {

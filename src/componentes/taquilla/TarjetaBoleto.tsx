@@ -6,6 +6,7 @@ import { QrCode, CalendarDays, CalendarPlus, MapPin, Clock3 } from "lucide-react
 import { QRCodeSVG } from "qrcode.react";
 import { InsigniaEstadoTaquilla } from "./InsigniaEstadoTaquilla";
 import { descargarCalendarioIcs, extraerHorarioRango } from "../../utilidades/calendarioIcs";
+import { BotonAgregarCalendario } from "../ui/BotonAgregarCalendario";
 import type { BoletoDigital } from "../../tipos";
 
 export type AccesoBoleto = BoletoDigital & {
@@ -45,8 +46,8 @@ export const TarjetaBoleto: React.FC<PropiedadesTarjetaBoleto> = ({
     (a) => a.entradaPendiente ?? a.estado === "valido",
   ).length;
   return (
-    <article className="min-w-0 overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-neutral-200">
-      <header className="border-b border-neutral-100 bg-[#7a132b]/5 p-5 sm:p-6">
+    <article className="min-w-0 rounded-3xl bg-white shadow-sm ring-1 ring-neutral-200">
+      <header className="overflow-hidden rounded-t-3xl border-b border-neutral-100 bg-[#7a132b]/5 p-5 sm:p-6">
         <p className="text-xs font-bold uppercase tracking-wider text-[#7a132b]">
           Ticket Trade · Boleto del evento
         </p>
@@ -84,17 +85,46 @@ export const TarjetaBoleto: React.FC<PropiedadesTarjetaBoleto> = ({
                 ? "Preséntalo en cada recinto. Cada entrada se registra por separado."
                 : "Las actividades de este boleto ya no tienen entradas pendientes."}
             </p>
-            <button
-              type="button"
-              onClick={() => alAmpliarQr(boleto)}
-              className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#7a132b] px-4 py-2.5 text-sm font-semibold text-white"
-            >
-              <QrCode size={16} />
-              {pendientes > 0
-                ? "Ver boleto y ampliar QR"
-                : "Ver actividades del boleto"}
-            </button>
-            {apiActiva && idPase && <button type="button" disabled={descargando} onClick={() => void descargar()} className="mt-3 ml-2 rounded-xl border border-neutral-200 px-4 py-2.5 text-sm font-semibold disabled:opacity-50">{descargando ? 'Descargando…' : 'Descargar PDF'}</button>}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => alAmpliarQr(boleto)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#7a132b] px-4 py-2.5 text-sm font-semibold text-white cursor-pointer"
+              >
+                <QrCode size={16} />
+                {pendientes > 0
+                  ? "Ver boleto y ampliar QR"
+                  : "Ver actividades del boleto"}
+              </button>
+              {apiActiva && idPase && (
+                <button
+                  type="button"
+                  disabled={descargando}
+                  onClick={() => void descargar()}
+                  className="rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-800 hover:border-[#7a132b] hover:text-[#7a132b] disabled:opacity-50 cursor-pointer"
+                >
+                  {descargando ? 'Descargando…' : 'Descargar PDF'}
+                </button>
+              )}
+              <BotonAgregarCalendario
+                nombreArchivo={`ticket-trade-evento-${boleto.idEvento}.ics`}
+                eventos={accesos
+                  .filter((a) => a.estado === "valido")
+                  .map((a) => {
+                    const rango = extraerHorarioRango(a.horaEvento) || { inicio: "09:00", fin: "10:00" };
+                    return {
+                      uid: `boleto-${a.id}`,
+                      titulo: a.tituloEvento,
+                      actividad: a.nombreDia,
+                      fecha: a.fechaEvento,
+                      horaInicio: rango.inicio,
+                      horaFin: rango.fin,
+                      ubicacion: `${a.nombreRecinto} · ${a.etiquetaAsiento || "Acceso general"}`,
+                      descripcion: `Titular: ${a.nombreUsuario} · Presenta tu QR en puerta 30 min antes.`,
+                    };
+                  })}
+              />
+            </div>
             {errorPdf && <AvisoResultado titulo="No se pudo descargar el boleto" mensaje={errorPdf} tipo="error" alCerrar={() => setErrorPdf('')}/>}
           </div>
         </div>
@@ -136,7 +166,7 @@ export const TarjetaBoleto: React.FC<PropiedadesTarjetaBoleto> = ({
                 acceso.entradaPendiente !== false && (
                   <>
                     <div className="flex flex-wrap gap-2">
-                      {extraerHorarioRango(acceso.horaEvento) && (
+                      {pendientes > 1 && extraerHorarioRango(acceso.horaEvento) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -159,7 +189,7 @@ export const TarjetaBoleto: React.FC<PropiedadesTarjetaBoleto> = ({
                           className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold text-neutral-700 hover:border-[#7a132b] hover:text-[#7a132b] cursor-pointer"
                         >
                           <CalendarPlus size={15} aria-hidden="true" />
-                          Agregar al calendario
+                          Agregar esta actividad (.ics)
                         </button>
                       )}
                       <button

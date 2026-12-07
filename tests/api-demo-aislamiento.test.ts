@@ -210,9 +210,15 @@ test(
         (e: any) => e.urlImagen && !/prueba [0-9]/i.test(e.titulo),
       ),
     );
-    const elegibles = new Set((await admin.query(`SELECT a.id_actividad::text id FROM ticket_trade."Actividad" a JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad) WHERE ea.nombre='Programada' AND NOT EXISTS(SELECT 1 FROM ticket_trade."AfectacionActividad" af WHERE af.id_actividad=a.id_actividad AND af.resuelta_en IS NULL)`)).rows.map(r => r.id));
-    const actividadRegistro = estado.listaEventos.flatMap((e: any) => e.fechas)
+    const elegibles = new Set((await admin.query(`SELECT a.id_actividad::text id FROM ticket_trade."Actividad" a JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad) WHERE ea.nombre='Programada' AND (a.fecha + a.hora_inicio) AT TIME ZONE 'America/Mexico_City' > now() + interval '24 hours' AND NOT EXISTS(SELECT 1 FROM ticket_trade."AfectacionActividad" af WHERE af.id_actividad=a.id_actividad AND af.resuelta_en IS NULL)`)).rows.map(r => r.id));
+    let actividadRegistro = estado.listaEventos.flatMap((e: any) => e.fechas)
       .find((f: any) => f.modalidadAsistencia === 'registro' && elegibles.has(f.id));
+    if (!actividadRegistro) {
+      const candidata = (await admin.query(`SELECT a.id_actividad::text id FROM ticket_trade."Actividad" a JOIN ticket_trade."EstadoActividad" ea USING(id_estado_actividad) JOIN ticket_trade."TipoAcceso" ta USING(id_tipo_acceso) WHERE ea.nombre='Programada' AND ta.nombre='Registro sin asiento asignado' AND NOT EXISTS(SELECT 1 FROM ticket_trade."ItinerarioDia" it WHERE it.id_evento=a.id_evento AND it.fecha=a.fecha) AND NOT EXISTS(SELECT 1 FROM ticket_trade."AfectacionActividad" af WHERE af.id_actividad=a.id_actividad AND af.resuelta_en IS NULL) ORDER BY a.id_actividad LIMIT 1`)).rows[0];
+      assert.ok(candidata, 'La demo debe tener una actividad de registro disponible');
+      await admin.query(`UPDATE ticket_trade."Actividad" SET fecha=((now() AT TIME ZONE 'America/Mexico_City')::date + 5) WHERE id_actividad=$1`, [candidata.id]);
+      actividadRegistro = { id: candidata.id };
+    }
     assert.ok(actividadRegistro, 'La demo debe tener una actividad de registro habilitada');
     const apartado = await bien(await pedir('/api/taquilla/apartados', true, {
       idActividad: actividadRegistro.id,

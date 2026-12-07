@@ -33,6 +33,7 @@ export interface Usuario {
   nombreDocumento?: string;
   urlDocumento?: string;
   estaActivo: boolean;
+  estaDesactivada?: boolean;
   urlFoto?: string;
   esVerificado?: boolean;
   correoConfirmado?: boolean;
@@ -333,6 +334,7 @@ export interface ItinerarioDia {
   fecha: string;
   nombreArchivo: string;
   urlImagen: string;
+  idArchivo?: string;
 }
 
 // Tipos de recintos físicos en ESCOM
@@ -490,6 +492,7 @@ export interface BoletoDigital {
   nombreRecinto: string;
   etiquetaAsiento?: string;
   codigoQr: string;
+  codigoManual?: string;
   estado: EstadoBoleto;
   esEspecial?: boolean;
   tipoEspecial?: TipoBoletoEspecial;

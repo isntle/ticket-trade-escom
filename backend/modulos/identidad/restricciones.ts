@@ -39,29 +39,50 @@ export function prepararRestricciones() {
   return preparar;
 }
 
-export async function consultarRestriccion(id: string, incluirPeticiones: boolean) {
+export async function consultarRestriccionesLote(ids: string[], incluirPeticiones: boolean) {
+  const resultado = new Map<string, {
+    restriccionSolicitudesDesde: string | undefined;
+    restriccionSolicitudesHasta: string | undefined;
+    motivoRestriccion: string | undefined;
+    peticionesRestriccion: Usuario["peticionesRestriccion"] | undefined;
+  }>();
+  if (!ids.length) return resultado;
   await prepararRestricciones();
-  const { rows: [fila] } = await pool.query<{
+  const { rows } = await pool.query<{
+    cuenta: string;
     restriccionSolicitudesDesde: Date | null;
     restriccionSolicitudesHasta: Date | null;
     motivoRestriccion: string | null;
     peticionesRestriccion: Usuario["peticionesRestriccion"] | null;
   }>(
-    `SELECT r.desde "restriccionSolicitudesDesde", r.hasta "restriccionSolicitudesHasta",
+    `SELECT c.cuenta::text cuenta, r.desde "restriccionSolicitudesDesde", r.hasta "restriccionSolicitudesHasta",
        r.motivo "motivoRestriccion",
        CASE WHEN $2 THEN (SELECT coalesce(jsonb_agg(
          jsonb_build_object('id',p.id,'accion',p.accion,'motivo',p.motivo,'solicitudes',p.solicitudes,
            'responsable',p.responsable,'fecha',p.fecha,'estado',p.estado,'resolucion',p.resolucion)
-         ORDER BY p.fecha,p.id), '[]'::jsonb) FROM infra.peticion_restriccion p WHERE p.cuenta=$1)
+         ORDER BY p.fecha,p.id), '[]'::jsonb) FROM infra.peticion_restriccion p WHERE p.cuenta=c.cuenta)
        END "peticionesRestriccion"
-     FROM (SELECT $1::bigint cuenta) c LEFT JOIN infra.restriccion_solicitudes r USING(cuenta)`,
-    [id, incluirPeticiones],
+     FROM unnest($1::bigint[]) AS c(cuenta) LEFT JOIN infra.restriccion_solicitudes r USING(cuenta)`,
+    [ids, incluirPeticiones],
   );
-  return {
-    restriccionSolicitudesDesde: fila.restriccionSolicitudesDesde?.toISOString(),
-    restriccionSolicitudesHasta: fila.restriccionSolicitudesHasta?.toISOString(),
-    motivoRestriccion: fila.motivoRestriccion ?? undefined,
-    peticionesRestriccion: fila.peticionesRestriccion ?? undefined,
+  for (const fila of rows) {
+    resultado.set(fila.cuenta, {
+      restriccionSolicitudesDesde: fila.restriccionSolicitudesDesde?.toISOString(),
+      restriccionSolicitudesHasta: fila.restriccionSolicitudesHasta?.toISOString(),
+      motivoRestriccion: fila.motivoRestriccion ?? undefined,
+      peticionesRestriccion: fila.peticionesRestriccion ?? undefined,
+    });
+  }
+  return resultado;
+}
+
+export async function consultarRestriccion(id: string, incluirPeticiones: boolean) {
+  const lote = await consultarRestriccionesLote([id], incluirPeticiones);
+  return lote.get(String(id)) || {
+    restriccionSolicitudesDesde: undefined,
+    restriccionSolicitudesHasta: undefined,
+    motivoRestriccion: undefined,
+    peticionesRestriccion: undefined,
   };
 }
 

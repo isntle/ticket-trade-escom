@@ -2,12 +2,16 @@ import { SQL_BLOQUEO_ACTIVIDAD } from "../../bd/bloqueoActividad.js";
 import { Router } from "express";
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
-import { conTransaccion } from "../../bd/pool.js";
+import { conTransaccion, modoBaseDatos } from "../../bd/pool.js";
 import { liberarApartadosVencidos } from "../../bd/apartados.js";
 import { exigirSesion } from "../identidad/auth.js";
 import { origenSeguro } from "../../comun/seguridad.js";
 import { fallo, idEntero, ruta, texto } from "../../comun/http.js";
 import { encolarCorreo } from "../correos/servicio.js";
+import { despacharAvisosCupo } from "./avisosCupo.js";
+
+const infraEspecialesLista = new Set<string>();
+const infraEspecialesPendiente = new Map<string, Promise<void>>();
 
 const SQL_INFRA_ESPECIALES = `
 CREATE SCHEMA IF NOT EXISTS infra;
@@ -35,7 +39,24 @@ CREATE TABLE IF NOT EXISTS infra.emision_especial_idempotencia (
 export async function asegurarInfraEspeciales(c: {
   query: (sql: string, params?: any[]) => Promise<any>;
 }) {
-  await c.query(SQL_INFRA_ESPECIALES);
+  const modo = modoBaseDatos();
+  if (infraEspecialesLista.has(modo)) return;
+  const enCurso = infraEspecialesPendiente.get(modo);
+  if (enCurso) return enCurso;
+  const promesa = (async () => {
+    const { rows: [estado] } = await c.query(
+      `SELECT to_regclass('infra.boleto_especial_detalle') IS NOT NULL
+          AND to_regclass('infra.emision_especial_idempotencia') IS NOT NULL AS ok`,
+    );
+    if (!estado?.ok) {
+      await c.query(SQL_INFRA_ESPECIALES);
+    }
+    infraEspecialesLista.add(modo);
+  })().finally(() => {
+    infraEspecialesPendiente.delete(modo);
+  });
+  infraEspecialesPendiente.set(modo, promesa);
+  return promesa;
 }
 
 function puedeAdministrarEspeciales(u: any, idOrganizadorEvento: string): boolean {
@@ -528,6 +549,8 @@ routerEspeciales.post(
           String(u.nombre || "Organizador acreditado").trim(),
         ],
       );
+
+      await despacharAvisosCupo(c);
 
       return { exito: true, id: "boleto-esp-" + b.id, estado: "invalidado" };
     });

@@ -60,12 +60,14 @@ export function generarQrBoleto(qr: string) {
 }
 
 export async function generarPdfBoleto(b:DatosBoleto){
- const doc=await PDFDocument.create();doc.setTitle('Boleto · '+b.titulo);doc.setAuthor('Ticket Trade');
+ const doc=await PDFDocument.create();
  const regular=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
+ const limpiarPdf=(valor:string)=>{let out='';for(const ch of String(valor??'').replace(/[\r\n]/g,' ')){try{regular.encodeText(ch);out+=ch;}catch{out+=' ';}}return out.replace(/\s+/g,' ').trim();};
+ doc.setTitle('Boleto · '+limpiarPdf(b.titulo));doc.setAuthor('Ticket Trade');
  const vino=rgb(0.48,0.075,0.17),tinta=rgb(0.15,0.17,0.20),gris=rgb(0.40,0.43,0.46),linea=rgb(0.86,0.87,0.88),papel=rgb(0.97,0.95,0.96);
  let page=doc.addPage(),y=735;
- const texto=(t:string,x:number,yy:number,tam=11,negrita=false,color=tinta)=>page.drawText(t,{x,y:yy,size:tam,font:negrita?bold:regular,color});
- const partir=(valor:string,ancho:number,tam:number,negrita=false)=>{const f=negrita?bold:regular;const resultado:string[]=[];let actual='';for(const letra of valor.replace(/[\r\n]/g,' ')){if(f.widthOfTextAtSize(actual+letra,tam)>ancho){const corte=actual.lastIndexOf(' ');if(corte>actual.length/2){resultado.push(actual.slice(0,corte));actual=actual.slice(corte+1);}else{resultado.push(actual);actual='';}}actual+=letra;}if(actual)resultado.push(actual);return resultado;};
+ const texto=(t:string,x:number,yy:number,tam=11,negrita=false,color=tinta)=>page.drawText(limpiarPdf(t),{x,y:yy,size:tam,font:negrita?bold:regular,color});
+ const partir=(valor:string,ancho:number,tam:number,negrita=false)=>{const f=negrita?bold:regular;const resultado:string[]=[];let actual='';for(const letra of limpiarPdf(valor)){if(f.widthOfTextAtSize(actual+letra,tam)>ancho){const corte=actual.lastIndexOf(' ');if(corte>actual.length/2){resultado.push(actual.slice(0,corte));actual=actual.slice(corte+1);}else{resultado.push(actual);actual='';}}actual+=letra;}if(actual)resultado.push(actual);return resultado;};
  const cabecera=()=>{page.drawRectangle({x:0,y:0,width:7,height:page.getHeight(),color:vino});texto('Ticket Trade',48,793,24,true,vino);texto('ESCOM · IPN',450,798,9,true,gris);texto('Boleto del evento',450,783,9,false,gris);page.drawLine({start:{x:48,y:763},end:{x:547,y:763},thickness:1,color:linea});};
  const nueva=()=>{page=doc.addPage();y=735;cabecera();};cabecera();
  for(const t of partir(b.titulo,495,25,true)){if(y<100)nueva();texto(t,48,y,25,true);y-=31;}y-=10;

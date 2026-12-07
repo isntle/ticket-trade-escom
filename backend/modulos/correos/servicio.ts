@@ -221,8 +221,7 @@ export async function encolarCorreo(
       if (esClavePrioritaria(clave)) ctx.clavePrioritaria = clave;
       else if (!ctx.clavePrioritaria) ctx.clavePrioritaria = clave;
     } else {
-      // Si ya existía la clave pero sigue pendiente, asegurar despacho inmediato.
-      ctx.encolados++;
+      // Si ya existía la clave pero sigue pendiente, asegurar despacho inmediato sin duplicar el conteo de nuevos encolados.
       if (!ctx.clavePrioritaria) ctx.clavePrioritaria = clave;
     }
   }
@@ -251,7 +250,7 @@ export async function procesarCorreos(
 }
 
 async function reclamarTrabajo(clavePrioritaria?: string) {
-  const limiteDiario = Number(process.env.TT_CORREO_LIMITE_DIARIO || 80);
+  const limiteDiario = Number(process.env.TT_CORREO_LIMITE_DIARIO || 450);
   if (!Number.isInteger(limiteDiario) || limiteDiario < 1)
     throw Error("TT_CORREO_LIMITE_DIARIO inválido.");
   // Reserva el 20 % final de la cuota diaria para reservas, tokens y reenvíos.
@@ -544,7 +543,7 @@ async function enviarLote(
             [job.id_cuenta],
           )
         ).rows[0];
-        if (!u?.correo_confirmado_en) {
+        if (!u || (d.tipo === "aviso" && !u.correo_confirmado_en)) {
           await finalizar(job.id, "omitido", "CORREO_NO_CONFIRMADO");
           if (!hayMas) break;
           continue;
@@ -650,12 +649,13 @@ async function enviarLote(
       // SMTP no garantiza idempotencia: timeout/caída tras DATA puede haber entregado.
       const temporal =
         !enviado &&
-        Number(e.responseCode) >= 400 &&
-        Number(e.responseCode) < 500;
-      const definitivo = !enviado && Number(e.responseCode) >= 500;
+        (esDesconexionPreData(e) ||
+          CODIGOS_CONEXION.has(String(e?.code || "")) ||
+          (Number(e?.responseCode) >= 400 && Number(e?.responseCode) < 500));
+      const definitivo = !enviado && Number(e?.responseCode) >= 500;
       await pool.query(
         `UPDATE infra.correo_salida
-         SET estado=$2,codigo_resultado=$3,siguiente_en=clock_timestamp()+interval '5 minutes',actualizada_en=clock_timestamp()
+         SET estado=$2,codigo_resultado=$3,siguiente_en=clock_timestamp()+$4::interval,actualizada_en=clock_timestamp()
          WHERE id=$1`,
         [
           job.id,
@@ -669,6 +669,7 @@ async function enviarLote(
             : definitivo
               ? (resend ? "API_RECHAZADO" : "SMTP_RECHAZADO")
               : "REVISAR_ENTREGA",
+          temporal && job.intentos < 4 ? "45 seconds" : "5 minutes",
         ],
       );
     }

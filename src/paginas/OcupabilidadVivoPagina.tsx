@@ -84,7 +84,7 @@ export const OcupabilidadVivoPagina: React.FC<PropiedadesOcupabilidadVivo> = ({
     : 0;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-7xl mx-auto overflow-x-hidden px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
       {/* Botón Volver */}
       <BotonRegresar destino="Volver al control de acceso" alVolver={() => navigate(volverASeccion('/staff'))} />
 
@@ -92,7 +92,7 @@ export const OcupabilidadVivoPagina: React.FC<PropiedadesOcupabilidadVivo> = ({
         descripcion={<><strong>{nombreActividad(fechaSeleccionada, indiceActividad)}</strong> · {describirActividad(fechaSeleccionada, recinto?.nombre)}</>} />
       <div className="mb-6 rounded-2xl border border-neutral-200 bg-white p-4">
         {/* Selectores de Evento y Fecha */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <select
             aria-label="Evento para consultar ocupación"
             value={eventoSeleccionado.id}
@@ -103,7 +103,7 @@ export const OcupabilidadVivoPagina: React.FC<PropiedadesOcupabilidadVivo> = ({
               setIdFechaSeleccionada(ev.fechas[0]?.id || '');
               navigate('/staff/ocupacion?eventId=' + encodeURIComponent(ev.id) + '&dateId=' + encodeURIComponent(ev.fechas[0]?.id || ''));
             }}
-            className="px-3 py-2 bg-neutral-50 border border-neutral-300 rounded-xl text-xs text-neutral-800 focus:outline-none"
+            className="w-full max-w-full min-w-0 sm:w-auto px-3 py-2 bg-neutral-50 border border-neutral-300 rounded-xl text-xs text-neutral-800 focus:outline-none"
           >
             {eventosPermitidos.map((ev) => (
               <option key={ev.id} value={ev.id}>
@@ -121,7 +121,7 @@ export const OcupabilidadVivoPagina: React.FC<PropiedadesOcupabilidadVivo> = ({
                 setIdFechaSeleccionada(e.target.value);
                 navigate('/staff/ocupacion?eventId=' + encodeURIComponent(eventoSeleccionado.id) + '&dateId=' + encodeURIComponent(e.target.value));
               }}
-              className="px-3 py-2 bg-neutral-50 border border-neutral-300 rounded-xl text-xs text-neutral-800 focus:outline-none"
+              className="w-full max-w-full min-w-0 sm:w-auto px-3 py-2 bg-neutral-50 border border-neutral-300 rounded-xl text-xs text-neutral-800 focus:outline-none"
             >
               {agruparActividadesPorDia(eventoSeleccionado.fechas).map((dia) => (
                 <optgroup key={dia.fecha} label={dia.etiqueta}>

@@ -71,17 +71,45 @@ export const PanelSubdireccionPagina: React.FC<
     navigate(`/subdireccion?tab=${pestaña}`);
   };
 
-  // Estados para creación directa de evento institucional
+  // Estados para creación directa de evento institucional (con soporte multi-actividad)
   const [tituloEventoDirecto, setTituloEventoDirecto] = useState("");
   const [descripcionEventoDirecto, setDescripcionEventoDirecto] = useState("");
-  const [fechaEventoDirecto, setFechaEventoDirecto] =
-    useState(fechaHoyMexico());
-  const [horaInicioEventoDirecto, setHoraInicioEventoDirecto] =
-    useState("10:00");
-  const [horaFinEventoDirecto, setHoraFinEventoDirecto] = useState("13:00");
+  const recintosDirectos = listaRecintos.filter(
+    (r) => r.activo !== false && (!apiActiva || r.tipo !== "laboratorio"),
+  );
+  type ActividadDirecta = {
+    id: string;
+    nombreActividad: string;
+    fecha: string;
+    horaInicio: string;
+    horaFin: string;
+    idRecinto: string;
+  };
+  const [actividadesDirectas, setActividadesDirectas] = useState<ActividadDirecta[]>(() => [
+    {
+      id: "act-dir-1",
+      nombreActividad: "",
+      fecha: fechaHoyMexico(),
+      horaInicio: "10:00",
+      horaFin: "13:00",
+      idRecinto: recintosDirectos[0]?.id || "",
+    },
+  ]);
+  const fechaEventoDirecto = actividadesDirectas[0]?.fecha || fechaHoyMexico();
   const consultaDirecta = useDisponibilidadRecintos(pestañaActiva === 'evento_directo' ? fechaEventoDirecto : '');
-  const [recintoEventoDirecto, setRecintoEventoDirecto] =
-    useState("rec-auditorio");
+
+  useEffect(() => {
+    if (recintosDirectos.length === 0) return;
+    setActividadesDirectas((prev) =>
+      prev.some((a) => !recintosDirectos.some((r) => r.id === a.idRecinto))
+        ? prev.map((a) =>
+            recintosDirectos.some((r) => r.id === a.idRecinto)
+              ? a
+              : { ...a, idRecinto: recintosDirectos[0].id },
+          )
+        : prev,
+    );
+  }, [listaRecintos]);
 
   const solicitudesPendientes = listaSolicitudes.filter((s) =>
     ["en_revision", "requiere_correccion"].includes(s.estado),
@@ -108,13 +136,15 @@ export const PanelSubdireccionPagina: React.FC<
     }
     if (
       !esSubdireccion ||
-      inicioEnMexico(fechaEventoDirecto, horaInicioEventoDirecto) <=
-        Date.now() ||
-      horaFinEventoDirecto <= horaInicioEventoDirecto
+      actividadesDirectas.some(
+        (act) =>
+          inicioEnMexico(act.fecha, act.horaInicio) <= Date.now() ||
+          act.horaFin <= act.horaInicio,
+      )
     ) {
       mostrarNotificacion(
         "Fecha no válida",
-        "La fecha del evento debe ser futura.",
+        "Todas las actividades deben tener fecha futura y hora de término posterior al inicio.",
         "error",
       );
       return;
@@ -123,19 +153,23 @@ export const PanelSubdireccionPagina: React.FC<
     if (apiActiva && (!cartelDirecto || estadoCartel.cargando || estadoCartel.error)) {
       mostrarNotificacion('Adjunta el cartel', estadoCartel.error || 'Selecciona una imagen y espera a que termine de cargar.', 'advertencia'); return;
     }
-    const disponibilidad = verificarDisponibilidadRecinto(
-      recintoEventoDirecto,
-      fechaEventoDirecto,
-      horaInicioEventoDirecto,
-      horaFinEventoDirecto,
-    );
-    if (!consultaDirecta.remota && !disponibilidad.disponible) {
-      mostrarNotificacion(
-        "Recinto no disponible",
-        disponibilidad.motivo || "Selecciona otro día o recinto.",
-        "error",
-      );
-      return;
+    if (!consultaDirecta.remota) {
+      for (const act of actividadesDirectas) {
+        const disponibilidad = verificarDisponibilidadRecinto(
+          act.idRecinto,
+          act.fecha,
+          act.horaInicio,
+          act.horaFin,
+        );
+        if (!disponibilidad.disponible) {
+          mostrarNotificacion(
+            "Recinto no disponible",
+            disponibilidad.motivo || "Selecciona otro día o recinto.",
+            "error",
+          );
+          return;
+        }
+      }
     }
 
     setPublicandoDirecto(true);
@@ -147,22 +181,31 @@ export const PanelSubdireccionPagina: React.FC<
       categoria: "Institucional",
       visibilidad: "interno",
       modalidadAsistencia: "libre",
-      fechas: [
-        {
-          id: `fec-inst-${Date.now()}`,
-          idEvento: "",
-          fecha: fechaEventoDirecto,
-          horaInicio: horaInicioEventoDirecto,
-          horaFin: horaFinEventoDirecto,
-          idRecinto: recintoEventoDirecto,
-          esFinalConfirmado: true,
-          ponentes: ["Subdirección ESCOM"],
-        },
-      ],
+      fechas: actividadesDirectas.map((act, idx) => ({
+        id: `fec-inst-${Date.now()}-${idx}`,
+        idEvento: "",
+        nombreActividad: act.nombreActividad.trim() || tituloEventoDirecto.trim(),
+        fecha: act.fecha,
+        horaInicio: act.horaInicio,
+        horaFin: act.horaFin,
+        idRecinto: act.idRecinto,
+        esFinalConfirmado: true,
+        ponentes: ["Subdirección ESCOM"],
+      })),
     });
 
     setTituloEventoDirecto("");
     setDescripcionEventoDirecto("");
+    setActividadesDirectas([
+      {
+        id: `act-dir-${Date.now()}`,
+        nombreActividad: "",
+        fecha: fechaHoyMexico(),
+        horaInicio: "10:00",
+        horaFin: "13:00",
+        idRecinto: recintosDirectos[0]?.id || "",
+      },
+    ]);
     mostrarNotificacion(
       "Evento Institucional Registrado",
       "Se creó directamente sin solicitud previa.",
@@ -344,63 +387,184 @@ export const PanelSubdireccionPagina: React.FC<
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="fecha-institucional" className="block font-semibold text-neutral-700 mb-1">
-                  Fecha
-                </label>
-                <input id="fecha-institucional"
-                  type="date"
-                  required
-                  min={fechaHoyMexico()}
-                  value={fechaEventoDirecto}
-                  onChange={(e) => setFechaEventoDirecto(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl"
-                />
-              </div>
-              <div>
-                <label htmlFor="recinto-institucional" className="block font-semibold text-neutral-700 mb-1">
-                  Recinto
-                </label>
-                <select id="recinto-institucional"
-                  value={recintoEventoDirecto}
-                  onChange={(e) => setRecintoEventoDirecto(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl"
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-neutral-800">
+                  Actividades programadas ({actividadesDirectas.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActividadesDirectas((prev) => [
+                      ...prev,
+                      {
+                        id: `act-dir-${Date.now()}`,
+                        nombreActividad: "",
+                        fecha: prev[prev.length - 1]?.fecha || fechaHoyMexico(),
+                        horaInicio: "14:00",
+                        horaFin: "16:00",
+                        idRecinto: recintosDirectos[0]?.id || "",
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#7a132b]/25 bg-[#7a132b]/5 px-3 py-1.5 text-xs font-bold text-[#7a132b] hover:bg-[#7a132b]/10 cursor-pointer"
                 >
-                  {listaRecintos
-                    .filter((r) => r.activo !== false && (!apiActiva || r.tipo !== "laboratorio"))
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.nombre} ({r.capacidad} lugares)
-                      </option>
-                    ))}
-                </select>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar actividad</span>
+                </button>
               </div>
-            </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm font-semibold">
-                Hora de inicio
-                <input
-                  aria-label="Hora de inicio del evento propio"
-                  type="time"
-                  required
-                  value={horaInicioEventoDirecto}
-                  onChange={(e) => setHoraInicioEventoDirecto(e.target.value)}
-                  className="mt-1 block w-full rounded-xl border p-2.5"
-                />
-              </label>
-              <label className="text-sm font-semibold">
-                Hora de término
-                <input
-                  aria-label="Hora de término del evento propio"
-                  type="time"
-                  required
-                  value={horaFinEventoDirecto}
-                  onChange={(e) => setHoraFinEventoDirecto(e.target.value)}
-                  className="mt-1 block w-full rounded-xl border p-2.5"
-                />
-              </label>
+              {actividadesDirectas.map((act, idx) => (
+                <div
+                  key={act.id}
+                  className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wide text-neutral-500">
+                      Actividad {idx + 1}
+                    </span>
+                    {actividadesDirectas.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActividadesDirectas((prev) =>
+                            prev.filter((item) => item.id !== act.id),
+                          )
+                        }
+                        className="text-xs font-semibold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={`nombre-act-${act.id}`}
+                      className="block font-semibold text-neutral-700 mb-1"
+                    >
+                      Nombre de la actividad
+                    </label>
+                    <input
+                      id={`nombre-act-${act.id}`}
+                      type="text"
+                      value={act.nombreActividad}
+                      onChange={(e) =>
+                        setActividadesDirectas((prev) =>
+                          prev.map((item) =>
+                            item.id === act.id
+                              ? { ...item, nombreActividad: e.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      placeholder={
+                        idx === 0
+                          ? "Opcional (usa el título del evento si se deja vacío)"
+                          : "ej: Panel de clausura o entrega de reconocimientos"
+                      }
+                      className="w-full px-3 py-2 bg-white border border-neutral-200 rounded-xl"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor={`fecha-institucional-${act.id}`}
+                        className="block font-semibold text-neutral-700 mb-1"
+                      >
+                        Fecha
+                      </label>
+                      <input
+                        id={`fecha-institucional-${act.id}`}
+                        type="date"
+                        required
+                        min={fechaHoyMexico()}
+                        value={act.fecha}
+                        onChange={(e) =>
+                          setActividadesDirectas((prev) =>
+                            prev.map((item) =>
+                              item.id === act.id
+                                ? { ...item, fecha: e.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        className="w-full px-3 py-2 bg-white border border-neutral-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`recinto-institucional-${act.id}`}
+                        className="block font-semibold text-neutral-700 mb-1"
+                      >
+                        Recinto
+                      </label>
+                      <select
+                        id={`recinto-institucional-${act.id}`}
+                        value={act.idRecinto}
+                        onChange={(e) =>
+                          setActividadesDirectas((prev) =>
+                            prev.map((item) =>
+                              item.id === act.id
+                                ? { ...item, idRecinto: e.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        className="w-full px-3 py-2 bg-white border border-neutral-200 rounded-xl"
+                      >
+                        {recintosDirectos.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.nombre} ({r.capacidad} lugares)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-sm font-semibold">
+                      Hora de inicio
+                      <input
+                        aria-label={`Hora de inicio actividad ${idx + 1}`}
+                        type="time"
+                        required
+                        value={act.horaInicio}
+                        onChange={(e) =>
+                          setActividadesDirectas((prev) =>
+                            prev.map((item) =>
+                              item.id === act.id
+                                ? { ...item, horaInicio: e.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        className="mt-1 block w-full rounded-xl border border-neutral-200 bg-white p-2.5"
+                      />
+                    </label>
+                    <label className="text-sm font-semibold">
+                      Hora de término
+                      <input
+                        aria-label={`Hora de término actividad ${idx + 1}`}
+                        type="time"
+                        required
+                        value={act.horaFin}
+                        onChange={(e) =>
+                          setActividadesDirectas((prev) =>
+                            prev.map((item) =>
+                              item.id === act.id
+                                ? { ...item, horaFin: e.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        className="mt-1 block w-full rounded-xl border border-neutral-200 bg-white p-2.5"
+                      />
+                    </label>
+                  </div>
+                </div>
+              ))}
             </div>
             <button
               type="submit" disabled={publicandoDirecto || estadoCartel.cargando}

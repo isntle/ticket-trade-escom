@@ -56,6 +56,20 @@ export const AdministracionUsuariosPagina: React.FC<
     catch(error){mostrarNotificacion('No se pudo reenviar la invitación',error instanceof Error?error.message:'Inténtalo de nuevo.','error');}
     finally{envioInvitacion.current=false;setReenviando(undefined);}
   };
+  const [procesandoConfirmacion,setProcesandoConfirmacion]=useState<string>();
+  const confirmacionEnCurso=useRef(false);
+  const confirmarCorreoAdmin=async(id:string)=>{
+    if(confirmacionEnCurso.current)return;confirmacionEnCurso.current=true;setProcesandoConfirmacion('confirmar:'+id);
+    try{const r=await transporteApi()<{mensaje:string}>('/auth/usuarios/'+id+'/confirmar-correo',{metodo:'POST',datos:{}});await refrescarUsuarios?.();mostrarNotificacion('Correo confirmado',r.mensaje,'exito');}
+    catch(error){mostrarNotificacion('No se pudo confirmar el correo',error instanceof Error?error.message:'Inténtalo de nuevo.','error');}
+    finally{confirmacionEnCurso.current=false;setProcesandoConfirmacion(undefined);}
+  };
+  const reenviarConfirmacionAdmin=async(id:string)=>{
+    if(confirmacionEnCurso.current)return;confirmacionEnCurso.current=true;setProcesandoConfirmacion('reenviar:'+id);
+    try{const r=await transporteApi()<{mensaje:string}>('/auth/usuarios/'+id+'/reenviar-confirmacion',{metodo:'POST',datos:{}});mostrarNotificacion('Enlace enviado',r.mensaje,'exito');}
+    catch(error){mostrarNotificacion('No se pudo reenviar el enlace',error instanceof Error?error.message:'Inténtalo de nuevo.','error');}
+    finally{confirmacionEnCurso.current=false;setProcesandoConfirmacion(undefined);}
+  };
   const [filtroRol, setFiltroRol] = useState<string>("todos");
 
   // Modal para gestionar roles
@@ -164,6 +178,12 @@ export const AdministracionUsuariosPagina: React.FC<
         ...usuarioEditandoStaff,
         eventosAsignadosStaff: nuevos,
       });
+    } else {
+      mostrarNotificacion(
+        "No se pudo actualizar el staff",
+        res.mensaje || "Inténtalo de nuevo.",
+        "error",
+      );
     }
   };
 
@@ -201,6 +221,7 @@ export const AdministracionUsuariosPagina: React.FC<
           { ruta: "/admin/expedientes", etiqueta: "Revisar expedientes" },
           { ruta: "/admin/jefaturas", etiqueta: "Jefaturas de academia y periodos" },
           { ruta: "/admin/staff", etiqueta: "Asignar personal de acceso" },
+          { ruta: "/admin/bitacora", etiqueta: "Bitácora institucional" },
           { ruta: "/pruebas/resultados", etiqueta: "Resultados de evaluación" },
         ].map(({ ruta, etiqueta }) => (
           <button key={ruta} type="button" onClick={() => navigate(ruta)}
@@ -323,7 +344,7 @@ export const AdministracionUsuariosPagina: React.FC<
                   </td>
 
                   <td className="px-5 py-3.5">
-                    {u.invitacionPendiente ? <div className="space-y-2"><span className="block text-xs font-semibold text-neutral-600">Invitación pendiente</span><button type="button" disabled={!!reenviando} onClick={()=>void reenviarInvitacion(u.id)} className="text-xs font-semibold text-[#7a132b] underline disabled:opacity-50">{reenviando===u.id?'Enviando…':'Reenviar invitación'}</button></div> : u.correoConfirmado===false ? <span className="text-xs text-neutral-500">Correo pendiente de confirmar</span> : <button
+                    {!u.estaDesactivada && u.invitacionPendiente ? <div className="space-y-2"><span className="block text-xs font-semibold text-neutral-600">Invitación pendiente</span><button type="button" disabled={!!reenviando} onClick={()=>void reenviarInvitacion(u.id)} className="text-xs font-semibold text-[#7a132b] underline disabled:opacity-50">{reenviando===u.id?'Enviando…':'Reenviar invitación'}</button></div> : !u.estaDesactivada && u.correoConfirmado===false ? <div className="space-y-1.5"><span className="block text-xs font-semibold text-amber-800">Correo pendiente de confirmar</span>{apiActiva && <div className="flex flex-wrap gap-2"><button type="button" disabled={!!procesandoConfirmacion} onClick={()=>void confirmarCorreoAdmin(u.id)} className="rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer">{procesandoConfirmacion==='confirmar:'+u.id?'Confirmando…':'Confirmar correo'}</button><button type="button" disabled={!!procesandoConfirmacion} onClick={()=>void reenviarConfirmacionAdmin(u.id)} className="text-[11px] font-semibold text-[#7a132b] underline disabled:opacity-50 cursor-pointer">{procesandoConfirmacion==='reenviar:'+u.id?'Enviando…':'Reenviar enlace'}</button></div>}</div> : <button
                       type="button"
                       onClick={() => {setMotivoEstado('');setUsuarioEstado(u);}}
                       className={`inline-flex items-center gap-1 font-bold text-[11px] cursor-pointer ${
@@ -401,7 +422,7 @@ export const AdministracionUsuariosPagina: React.FC<
       {usuarioEstado && <VentanaModal estaAbierto titulo={usuarioEstado.estaActivo?'Suspender cuenta':'Activar cuenta'} alCerrar={()=>{if(!cambiandoEstado)setUsuarioEstado(null);}}>
         <p className="text-sm leading-6 text-neutral-600">{usuarioEstado.estaActivo?'Se suspenderá el acceso a la cuenta de ':'Se habilitará el acceso a la cuenta de '}<strong>{usuarioEstado.nombre}</strong>.</p>
         <form noValidate className="mt-4 space-y-4" onSubmit={e=>{e.preventDefault();void alternarEstado(usuarioEstado);}}>
-          {usuarioEstado.estaActivo && <label className="block text-sm font-semibold">Motivo de suspensión<textarea maxLength={2000} disabled={cambiandoEstado} value={motivoEstado} onChange={e=>setMotivoEstado(e.target.value)} className="mt-2 block w-full rounded-xl border border-neutral-300 p-3 text-sm"/></label>}
+          {usuarioEstado.estaActivo && <label className="block text-sm font-semibold">Motivo de suspensión<textarea maxLength={500} disabled={cambiandoEstado} value={motivoEstado} onChange={e=>setMotivoEstado(e.target.value)} className="mt-2 block w-full rounded-xl border border-neutral-300 p-3 text-sm"/></label>}
           <div className="flex justify-end gap-3"><button type="button" disabled={cambiandoEstado} onClick={()=>setUsuarioEstado(null)} className="rounded-xl border px-4 py-2.5 text-sm font-semibold">Cancelar</button><button disabled={cambiandoEstado} className="rounded-xl bg-[#7a132b] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{cambiandoEstado?'Guardando…':'Confirmar cambio'}</button></div>
         </form>
       </VentanaModal>}

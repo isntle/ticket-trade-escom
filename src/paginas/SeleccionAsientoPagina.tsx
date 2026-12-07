@@ -73,7 +73,18 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
   const accesoPrivado = evento?.visibilidad !== 'privado' ||
     (apiActiva && evento.accesoPorEnlace === true) ||
     Boolean(evento.claveAccesoPrivada && accessKey === evento.claveAccesoPrivada) ||
-    usuarioActual?.id === evento.idOrganizador || !!usuarioActual?.roles.includes('subdireccion');
+    usuarioActual?.id === evento.idOrganizador ||
+    Boolean(usuarioActual?.roles.some((r) => r === 'subdireccion' || r === 'admin')) ||
+    Boolean(usuarioActual?.eventosAsignadosStaff?.includes(evento.id)) ||
+    Boolean(
+      usuarioActual &&
+        listaReservaciones.some(
+          (r) =>
+            r.idEvento === evento.id &&
+            r.idUsuario === usuarioActual.id &&
+            r.estado === 'confirmada',
+        ),
+    );
   const consultarCupo = apiActiva && !!evento && !!fecha && accesoPrivado &&
     !impedimentoParticipante(evento, usuarioActual) &&
     modalidadActividad(fecha, evento.modalidadAsistencia) !== 'libre' &&
@@ -293,7 +304,8 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
       return;
     }
 
-    if (reservacionActiva) {
+    // En modo API, /taquilla/apartados reemplaza el apartado previo atómicamente en una sola transacción.
+    if (reservacionActiva && !apiActiva) {
       const liberacion = await liberarApartadoAsiento(reservacionActiva.id);
       if (liberacion && !liberacion.exito) {
         setAvisoReserva(avisoOperacionReserva('liberar', liberacion));
@@ -316,10 +328,24 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
       setAsientoSeleccionado(asiento);
       setReservacionActiva(resultado.reservacion);
     } else {
-      setAsientoSeleccionado(null);
-      setReservacionActiva(null);
+      if (!reservacionActiva) {
+        setAsientoSeleccionado(null);
+        setReservacionActiva(null);
+      }
       setAvisoReserva(avisoOperacionReserva('apartar', resultado));
     }
+  };
+
+  const manejarLiberarApartado = async () => {
+    if (!reservacionActiva) return;
+    const liberacion = await liberarApartadoAsiento(reservacionActiva.id);
+    if (liberacion && !liberacion.exito) {
+      setAvisoReserva(avisoOperacionReserva('liberar', liberacion));
+      return;
+    }
+    setReservacionActiva(null);
+    setAsientoSeleccionado(null);
+    setSegundosRestantes(null);
   };
 
   const mostrarFalloConfirmacion = (resultado: { error?: string; codigoError?: string }) => {
@@ -516,7 +542,58 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
         }}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] gap-6">
+      {reservacionActiva && segundosRestantes !== null && !esSoloVistaAfluencia && (
+        <div
+          role="region"
+          aria-label="Apartado temporal activo"
+          className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border-2 border-[#7a132b]/35 bg-[#7a132b]/5 p-4 shadow-xs lg:hidden"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#7a132b] px-3 py-1.5 font-mono text-sm font-black tabular-nums text-white shrink-0">
+              <Clock className="w-4 h-4" />
+              {formatoTiempo(segundosRestantes)}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-neutral-900">
+                Lugar apartado:{' '}
+                <span className="text-[#7a132b]">
+                  {esSinMapa
+                    ? 'Cupo General'
+                    : recinto?.tipo === 'laboratorio'
+                      ? `Estación ${asientoSeleccionado?.etiqueta || reservacionActiva.etiquetaAsiento || ''}`
+                      : asientoSeleccionado
+                        ? `Fila ${asientoSeleccionado.fila}, Butaca ${asientoSeleccionado.numero}`
+                        : reservacionActiva.etiquetaAsiento || 'Seleccionado'}
+                </span>
+              </p>
+              <p className="text-xs text-neutral-600">
+                Confirma ahora para generar tu boleto QR, o toca otro asiento libre en el mapa para cambiar.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={confirmando}
+              onClick={() => void operar('apartar', manejarLiberarApartado)}
+              className="px-3.5 py-2.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-bold text-neutral-700 cursor-pointer disabled:opacity-50"
+            >
+              Liberar lugar
+            </button>
+            <button
+              type="button"
+              disabled={confirmando || (esSinMapa && !reservacionActiva && (cupoAgotado || seleccionEnPausa))}
+              onClick={() => void operar('confirmar', esSinMapa ? manejarConfirmacionGeneral : manejarConfirmacion)}
+              className="px-4 py-2.5 rounded-xl bg-[#7a132b] hover:bg-[#630f23] text-xs font-bold text-white shadow-xs cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <CheckCircle className="w-4 h-4" />
+              <span>{confirmando ? 'Confirmando…' : 'Confirmar mi reservación'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-6">
         
         {/* Mapa Interactivo o Contenedor de Cupo General */}
         <div className="min-w-0">
@@ -554,7 +631,7 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
         </div>
 
         {/* Panel Lateral de Resumen y Confirmación */}
-        <div className="space-y-4">
+        <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
           <div className="bg-white rounded-2xl border border-neutral-200 p-5 shadow-xs">
             <h3 className="text-sm font-bold text-neutral-900 mb-3 flex items-center gap-2">
               <Ticket className="w-4 h-4 text-[#7a132b]" />
@@ -674,6 +751,16 @@ export const SeleccionAsientoPagina: React.FC<PropiedadesSeleccionAsiento> = ({
                   <CheckCircle className="w-4 h-4" />
                   <span>{confirmando ? 'Procesando reservación…' : 'Confirmar mi reservación'}</span>
                 </button>
+                {reservacionActiva && !esSinMapa && (
+                  <button
+                    type="button"
+                    disabled={confirmando}
+                    onClick={() => void operar('apartar', manejarLiberarApartado)}
+                    className="w-full py-2.5 bg-white hover:bg-neutral-50 border border-neutral-200 text-neutral-700 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    Liberar lugar apartado
+                  </button>
+                )}
               </div>
             ) : (
               <div className="text-center py-8 text-neutral-400">

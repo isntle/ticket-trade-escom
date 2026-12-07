@@ -47,9 +47,10 @@ function plegarLineaIcs(linea: string): string {
 
 function formatearFechaHoraLocalIcs(fecha: string, hora: string): string | null {
   const f = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha.trim());
-  const h = /^(\d{2}):(\d{2})/.exec(hora.trim());
+  const h = /^(\d{1,2}):(\d{2})/.exec(hora.trim());
   if (!f || !h) return null;
-  return `${f[1]}${f[2]}${f[3]}T${h[1]}${h[2]}00`;
+  const hh = h[1].padStart(2, "0");
+  return `${f[1]}${f[2]}${f[3]}T${hh}${h[2]}00`;
 }
 
 function formatearStampUtcIcs(fecha = new Date()): string {
@@ -61,9 +62,67 @@ function formatearStampUtcIcs(fecha = new Date()): string {
 }
 
 export function extraerHorarioRango(horario: string): { inicio: string; fin: string } | null {
-  const coincidencia = /(\d{2}:\d{2})\s*[-–a]\s*(\d{2}:\d{2})/i.exec(horario);
-  if (!coincidencia) return null;
-  return { inicio: coincidencia[1], fin: coincidencia[2] };
+  const texto = horario || "";
+  const coincidencia = /(\d{1,2}:\d{2})\s*(?:[-–—]|a)\s*(\d{1,2}:\d{2})/i.exec(texto);
+  const norm = (h: string) => {
+    const [hh, mm] = h.split(":");
+    return `${hh.padStart(2, "0")}:${mm}`;
+  };
+  if (coincidencia) {
+    return { inicio: norm(coincidencia[1]), fin: norm(coincidencia[2]) };
+  }
+  const unica = /(\d{1,2}):(\d{2})/.exec(texto);
+  if (unica) {
+    const h = Number(unica[1]);
+    const finH = Math.min(23, h + 1);
+    return {
+      inicio: `${String(h).padStart(2, "0")}:${unica[2]}`,
+      fin: `${String(finH).padStart(2, "0")}:${unica[2]}`,
+    };
+  }
+  return null;
+}
+
+export function urlGoogleCalendar(item: EventoCalendarioIcs): string | null {
+  const dtStart = formatearFechaHoraLocalIcs(item.fecha, item.horaInicio);
+  const dtEnd = formatearFechaHoraLocalIcs(item.fecha, item.horaFin);
+  if (!dtStart || !dtEnd) return null;
+  const resumen =
+    item.actividad && item.actividad !== item.titulo
+      ? `${item.titulo} · ${item.actividad}`
+      : item.titulo;
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: resumen,
+    dates: `${dtStart}/${dtEnd}`,
+    ctz: ZONA_INSTITUCIONAL,
+    location: item.ubicacion || "ESCOM IPN",
+    details: [item.descripcion, item.url].filter(Boolean).join("\n\n"),
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+export function urlOutlookCalendar(item: EventoCalendarioIcs): string | null {
+  const f = /^(\d{4})-(\d{2})-(\d{2})$/.exec(item.fecha.trim());
+  const hi = /^(\d{1,2}):(\d{2})/.exec(item.horaInicio.trim());
+  const hf = /^(\d{1,2}):(\d{2})/.exec(item.horaFin.trim());
+  if (!f || !hi || !hf) return null;
+  const startdt = `${f[1]}-${f[2]}-${f[3]}T${hi[1].padStart(2, "0")}:${hi[2]}:00`;
+  const enddt = `${f[1]}-${f[2]}-${f[3]}T${hf[1].padStart(2, "0")}:${hf[2]}:00`;
+  const resumen =
+    item.actividad && item.actividad !== item.titulo
+      ? `${item.titulo} · ${item.actividad}`
+      : item.titulo;
+  const params = new URLSearchParams({
+    path: "/calendar/action/compose",
+    rru: "addevent",
+    subject: resumen,
+    startdt,
+    enddt,
+    location: item.ubicacion || "ESCOM IPN",
+    body: [item.descripcion, item.url].filter(Boolean).join("\n\n"),
+  });
+  return `https://outlook.live.com/calendar/0/action/compose?${params.toString()}`;
 }
 
 export function generarCalendarioIcs(

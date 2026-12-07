@@ -87,11 +87,12 @@ const DistribucionAsientosLocal: React.FC<PropiedadesDistribucionAsientos> = ({
 
   const recintoActivo =
     listaRecintos.find((r) => r.id === idRecintoSeleccionado) || listaRecintos[0];
+  const idRecintoEfectivo = recintoActivo?.id || idRecintoSeleccionado;
 
   // Arreglos pertenecientes a este recinto
   const arreglosDelRecinto = useMemo(() => {
-    return listaArreglos.filter((a) => a.idRecinto === idRecintoSeleccionado);
-  }, [listaArreglos, idRecintoSeleccionado]);
+    return listaArreglos.filter((a) => a.idRecinto === idRecintoEfectivo);
+  }, [listaArreglos, idRecintoEfectivo]);
 
   // Arreglo activo seleccionado
   const [idArregloSeleccionado, setIdArregloSeleccionado] = useState<string>('');

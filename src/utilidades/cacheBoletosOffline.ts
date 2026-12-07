@@ -1,4 +1,4 @@
-import type { BoletoDigital } from "../tipos";
+import type { BoletoDigital } from "../tipos/index.js";
 
 const CLAVE_CACHE_BOLETOS = "ticket_trade_pases_offline_v1";
 

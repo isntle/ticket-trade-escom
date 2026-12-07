@@ -33,12 +33,15 @@ import {
   exportarResultadosPruebasExcel,
   listarSesionesPrueba,
 } from "../servicios/pruebasUsabilidad";
+import { useAutenticacion } from "../contextos/AutenticacionContexto";
 
 interface Props {
   navegarA: (ruta: string) => void;
 }
 
 export function PanelPruebasUsabilidadPagina({ navegarA }: Props) {
+  const { usuarioActual } = useAutenticacion();
+  const esAdmin = Boolean(usuarioActual?.roles?.includes("admin"));
   const [sesiones, setSesiones] = useState<SesionPruebaUsabilidad[]>([]);
   const [error, setError] = useState("");
   const [origen, setOrigen] = useState<"servidor" | "local">("local");
@@ -87,6 +90,12 @@ export function PanelPruebasUsabilidadPagina({ navegarA }: Props) {
   const cargar = async () => {
     setCargando(true);
     setError("");
+    if (!esAdmin) {
+      setSesiones([]);
+      setCargando(false);
+      setError("Inicia sesión con una cuenta de Administración para consultar las sesiones guardadas.");
+      return;
+    }
     try {
       const res = await listarSesionesPrueba();
       setSesiones(res.sesiones);
@@ -101,7 +110,7 @@ export function PanelPruebasUsabilidadPagina({ navegarA }: Props) {
 
   useEffect(() => {
     void cargar();
-  }, []);
+  }, [esAdmin]);
 
   const sesionesFiltradas = useMemo(() => {
     if (filtroEvaluador === "todos") return sesiones;

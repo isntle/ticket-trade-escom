@@ -1,4 +1,6 @@
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
+import { apiActiva } from "../servicios/modoDatos";
+import { cabecerasModo } from "../servicios/http";
 import { afiliacionLegible } from "../utilidades/afiliacion";
 import { textoParaUsuario } from "../utilidades/textoParaUsuario.js";
 import {
@@ -575,15 +577,48 @@ export const DetalleSolicitudPagina: React.FC<{
                     "Archivo adjunto"}
                 </p>
                 {archivoSeguro(documento) ? (
-                  <a
-                    href={documento}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#7a132b] underline"
-                  >
-                    Abrir documento
-                    <ExternalLink size={14} />
-                  </a>
+                  apiActiva && documento?.startsWith("/api/archivos/") ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void (async () => {
+                          try {
+                            const res = await fetch(documento, {
+                              credentials: "same-origin",
+                              headers: cabecerasModo(),
+                            });
+                            if (!res.ok) {
+                              throw new Error("No se pudo abrir el documento.");
+                            }
+                            const blob = await res.blob();
+                            const blobUrl = URL.createObjectURL(blob);
+                            window.open(blobUrl, "_blank", "noopener,noreferrer");
+                            setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+                          } catch {
+                            mostrarNotificacion(
+                              "Documento no disponible",
+                              "No se pudo abrir el documento de respaldo. Inténtalo de nuevo.",
+                              "error",
+                            );
+                          }
+                        })();
+                      }}
+                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#7a132b] underline cursor-pointer"
+                    >
+                      Abrir documento
+                      <ExternalLink size={14} />
+                    </button>
+                  ) : (
+                    <a
+                      href={documento}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#7a132b] underline"
+                    >
+                      Abrir documento
+                      <ExternalLink size={14} />
+                    </a>
+                  )
                 ) : (
                   <p className="mt-2 text-sm text-neutral-500">
                     El registro conserva el nombre, pero no el archivo.
@@ -782,18 +817,23 @@ export const DetalleSolicitudPagina: React.FC<{
                 solicitud.estado,
               ) && (
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <button
-                    onClick={() =>
-                      navigate("/solicitar-evento?editar=" + solicitud.id)
-                    }
-                    className={primario}
-                  >
-                    {solicitud.estado === "borrador"
-                      ? "Continuar borrador"
-                      : solicitud.estado === "requiere_correccion"
-                        ? "Corregir solicitud"
-                        : "Editar solicitud"}
-                  </button>
+                  {(["borrador", "requiere_correccion"].includes(
+                    solicitud.estado,
+                  ) ||
+                    !apiActiva) && (
+                    <button
+                      onClick={() =>
+                        navigate("/solicitar-evento?editar=" + solicitud.id)
+                      }
+                      className={primario}
+                    >
+                      {solicitud.estado === "borrador"
+                        ? "Continuar borrador"
+                        : solicitud.estado === "requiere_correccion"
+                          ? "Corregir solicitud"
+                          : "Editar solicitud"}
+                    </button>
+                  )}
                   <button
                     onClick={() => abrir("cancelar")}
                     className={boton + " text-rose-700"}

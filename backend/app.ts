@@ -8,6 +8,7 @@ import { routerPerfil } from './modulos/identidad/perfil.js';
 import { routerTaquilla } from './modulos/taquilla/rutas.js';
 import express, { Request, Response } from "express";
 import cookieParser from "cookie-parser";
+import zlib from "node:zlib";
 import { pool, seleccionarBaseDatos } from "./bd/pool.js";
 import { routerAuth } from "./modulos/identidad/auth.js";
 import { routerPassword } from "./modulos/identidad/password.js";
@@ -17,8 +18,27 @@ import { routerPruebas } from "./modulos/pruebas/rutas.js";
 export const app = express();
 
 app.disable("x-powered-by");
-app.use(express.json({ limit: "128kb" }));
+app.use(express.json({ limit: "512kb" }));
 app.use(cookieParser());
+app.use("/api", (req, res, next) => {
+  const jsonOriginal = res.json.bind(res);
+  res.json = ((cuerpo: unknown) => {
+    const aceptaGzip = /\bgzip\b/i.test(req.get("accept-encoding") || "");
+    if (!aceptaGzip || res.getHeader("Content-Encoding")) {
+      return jsonOriginal(cuerpo);
+    }
+    const texto = JSON.stringify(cuerpo);
+    if (typeof texto !== "string" || Buffer.byteLength(texto) < 2048) {
+      return jsonOriginal(cuerpo);
+    }
+    const comprimido = zlib.gzipSync(texto);
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Encoding", "gzip");
+    res.vary("Accept-Encoding");
+    return res.send(comprimido);
+  }) as typeof res.json;
+  next();
+});
 app.use('/api', seleccionarBaseDatos);
 
 // Módulo de Autenticación e Identidad

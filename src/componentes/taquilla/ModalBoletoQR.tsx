@@ -96,7 +96,7 @@ export const ModalBoletoQR: React.FC<PropiedadesModalBoletoQR> = ({
         horaInicio: rango.inicio,
         horaFin: rango.fin,
         ubicacion: `${a.nombreRecinto} · ${a.etiquetaAsiento || "Acceso general"}`,
-        descripcion: `Titular: ${a.nombreUsuario} · Código manual: ${a.codigoQr}`,
+        descripcion: `Titular: ${a.nombreUsuario} · Código manual: ${a.codigoManual || a.codigoQr}`,
       }];
     });
 
@@ -148,7 +148,7 @@ export const ModalBoletoQR: React.FC<PropiedadesModalBoletoQR> = ({
             />
           </div>
           <p className="mt-4 break-all font-mono text-xs font-bold tracking-wide text-[#7a132b]">
-            {boleto.codigoQr}
+            {boleto.codigoManual || boleto.codigoQr}
           </p>
         </div>
         <p className="text-center text-xs text-neutral-500">
@@ -187,7 +187,7 @@ export const ModalBoletoQR: React.FC<PropiedadesModalBoletoQR> = ({
                 Identificador para captura manual
               </p>
               <p className="mt-1 break-all font-mono text-xs font-bold text-[#7a132b]">
-                {boleto.codigoQr}
+                {boleto.codigoManual || boleto.codigoQr}
               </p>
             </div>
           </>

@@ -98,24 +98,40 @@ routerGestionRecintos.post("/eventos-institucionales",ruta(async(req,res)=>{
   const u=res.locals.usuario,b=req.body || {};
   if (!u.roles.includes("subdireccion")) fallo("Solo Subdirección puede publicar eventos institucionales.",403);
   const titulo=texto(b.titulo,"el título del evento",300),descripcion=texto(b.descripcion,"la descripción del evento",12000);
-  const f=b.fechas?.[0];
-  if (!f || b.fechas.length!==1) fallo("Indica la fecha, horario y recinto del evento.");
-  horario({fechaInicio:f.fecha,fechaFin:f.fecha,horaInicio:f.horaInicio,horaFin:f.horaFin});
-  const recinto=idEntero(f.idRecinto),cartel=idEntero(b.idArchivoCartel);
+  const fechas=Array.isArray(b.fechas)?b.fechas:[];
+  if (!fechas.length || fechas.length>20) fallo("Indica al menos una actividad con fecha, horario y recinto.");
+  type ActInst={id:string;idRecinto:string;fecha:string;horaInicio:string;horaFin:string;nombre:string;detalle:string};
+  const actividades:ActInst[]=fechas.map((f:any,idx:number)=>{
+    horario({fechaInicio:f?.fecha,fechaFin:f?.fecha,horaInicio:f?.horaInicio,horaFin:f?.horaFin});
+    const recinto=idEntero(f?.idRecinto);
+    const nombre=(typeof f?.nombreActividad==='string'&&f.nombreActividad.trim())?texto(f.nombreActividad,'el nombre de la actividad',200):titulo;
+    const detalle=(typeof f?.descripcionActividad==='string'&&f.descripcionActividad.trim())?texto(f.descripcionActividad,'la descripción de la actividad',4000):descripcion;
+    return {id:`nueva-${idx+1}`,idRecinto:recinto,fecha:String(f.fecha),horaInicio:String(f.horaInicio),horaFin:String(f.horaFin),nombre,detalle};
+  });
+  const cartel=idEntero(b.idArchivoCartel);
   const datos=await conConfiguracion(async c=>{
     await comprobarArchivo(c,cartel,u.id,["image/jpeg","image/png"]);
-    exigirPropuestaSinCruces(await revisarDisponibilidadServidor(c,u,[{id:"nueva",idRecinto:recinto,fecha:f.fecha,horaInicio:f.horaInicio,horaFin:f.horaFin}]),true);
-    const sala=(await c.query('SELECT r.aforo_maximo,t.nombre tipo FROM ticket_trade."Recinto" r JOIN ticket_trade."TipoRecinto" t USING(id_tipo_recinto) WHERE id_recinto=$1',[recinto])).rows[0];
-    if (sala.tipo.toLowerCase().includes("laboratorio"))
-      fallo("Para usar un laboratorio solicita una actividad con registro o selección de computadora.");
+    exigirPropuestaSinCruces(await revisarDisponibilidadServidor(c,u,actividades.map(a=>({id:a.id,idRecinto:a.idRecinto,fecha:a.fecha,horaInicio:a.horaInicio,horaFin:a.horaFin}))),true);
+    const recintosUnicos=[...new Set(actividades.map(a=>a.idRecinto))];
+    const salasRes=await c.query('SELECT r.id_recinto::text id,r.aforo_maximo,t.nombre tipo FROM ticket_trade."Recinto" r JOIN ticket_trade."TipoRecinto" t USING(id_tipo_recinto) WHERE id_recinto=ANY($1::bigint[])',[recintosUnicos]);
+    const salas=new Map(salasRes.rows.map((r:any)=>[r.id,r]));
+    for (const a of actividades) {
+      const sala=salas.get(a.idRecinto);
+      if (!sala) fallo("El recinto seleccionado no existe.",404);
+      if (sala.tipo.toLowerCase().includes("laboratorio"))
+        fallo("Para usar un laboratorio solicita una actividad con registro o selección de computadora.");
+    }
     const correo=(await c.query('SELECT correo FROM ticket_trade."Cuenta" WHERE id_cuenta=$1',[u.id])).rows[0].correo;
     const e=(await c.query(`INSERT INTO ticket_trade."Evento"(id_cuenta_organizadora,titulo,descripcion,correo_contacto,telefono_contacto,id_categoria_evento,id_visibilidad_evento,id_archivo_cartel,id_estado_evento,publicado_en)
       VALUES($1,$2,$3,$4,'No aplica',(SELECT id_categoria_evento FROM ticket_trade."CategoriaEvento" ORDER BY (nombre='Conferencia') DESC,id_categoria_evento LIMIT 1),
       (SELECT id_visibilidad_evento FROM ticket_trade."VisibilidadEvento" WHERE nombre='Público'),$5,
       (SELECT id_estado_evento FROM ticket_trade."EstadoEvento" WHERE nombre='Publicado'),now()) RETURNING id_evento::text id`,[u.id,titulo,descripcion,correo,cartel])).rows[0];
-    await c.query(`INSERT INTO ticket_trade."Actividad"(id_evento,nombre,descripcion,fecha,hora_inicio,hora_fin,id_recinto,id_tipo_acceso,aforo_solicitado,id_estado_actividad)
-      VALUES($1,$2,$3,$4,$5,$6,$7,(SELECT id_tipo_acceso FROM ticket_trade."TipoAcceso" WHERE nombre='Entrada libre'),$8,
-      (SELECT id_estado_actividad FROM ticket_trade."EstadoActividad" WHERE nombre='Programada'))`,[e.id,titulo,descripcion,f.fecha,f.horaInicio,f.horaFin,recinto,sala.aforo_maximo]);
+    for (const a of actividades) {
+      const sala=salas.get(a.idRecinto)!;
+      await c.query(`INSERT INTO ticket_trade."Actividad"(id_evento,nombre,descripcion,fecha,hora_inicio,hora_fin,id_recinto,id_tipo_acceso,aforo_solicitado,id_estado_actividad)
+        VALUES($1,$2,$3,$4,$5,$6,$7,(SELECT id_tipo_acceso FROM ticket_trade."TipoAcceso" WHERE nombre='Entrada libre'),$8,
+        (SELECT id_estado_actividad FROM ticket_trade."EstadoActividad" WHERE nombre='Programada'))`,[e.id,a.nombre,a.detalle,a.fecha,a.horaInicio,a.horaFin,a.idRecinto,sala.aforo_maximo]);
+    }
     return {exito:true,id:e.id};
   });
   res.status(201).json({datos});

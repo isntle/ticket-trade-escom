@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: ticket-trade-escom
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npx tsx backend/server.ts
+    healthCheckPath: /api/salud
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: TT_CORREO_ACTIVO
+        value: "1"
+      - key: TT_CORREO_LIMITE_DIARIO
+        value: "450"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: APP_ORIGIN
+        sync: false
+      - key: TT_DEMO
+        value: "1"
+      - key: TT_DEMO_COMPARTIDA
+        value: "1"
+      - key: TT_PRESENTACION_PASSWORD
+        sync: false
+      - key: TT_PRESENTACION_CLAVE
+        sync: false

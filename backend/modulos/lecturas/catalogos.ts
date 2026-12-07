@@ -62,7 +62,7 @@ export async function leerEventos(usuario: any = null, eventoEnlace?: string) {
         )) AS "solicitudAutorizada",
         e.descripcion,
         e.total_senales_interes AS "totalSenalesInteres",
-        ce.nombre AS categoria,
+        COALESCE(ce.nombre, 'Otro') AS categoria,
         ee.nombre AS estado,
         ve.nombre AS visibilidad,
         arc.id_archivo::text AS "idArchivo",
@@ -70,7 +70,7 @@ export async function leerEventos(usuario: any = null, eventoEnlace?: string) {
         arc.nombre AS "nombreArchivo"
       FROM ticket_trade."Evento" e
       JOIN ticket_trade."Cuenta" cu ON cu.id_cuenta = e.id_cuenta_organizadora
-      JOIN ticket_trade."CategoriaEvento" ce ON ce.id_categoria_evento = e.id_categoria_evento
+      LEFT JOIN ticket_trade."CategoriaEvento" ce ON ce.id_categoria_evento = e.id_categoria_evento
       JOIN ticket_trade."EstadoEvento" ee ON ee.id_estado_evento = e.id_estado_evento
       JOIN ticket_trade."VisibilidadEvento" ve ON ve.id_visibilidad_evento = e.id_visibilidad_evento
       LEFT JOIN ticket_trade."Archivo" arc ON arc.id_archivo = e.id_archivo_cartel
@@ -195,13 +195,19 @@ export async function leerEventos(usuario: any = null, eventoEnlace?: string) {
       id: e.id,
       versionServidor: e.versionServidor,
       solicitudAutorizada: e.solicitudAutorizada,
-      historialCambios: (historial.get(e.id) || []).map((r, i) => ({
-        ...JSON.parse(r.mensaje),
-        version: i + 1,
-      })),
+      historialCambios: (historial.get(e.id) || [])
+        .map((r, i) => {
+          try {
+            return { ...JSON.parse(r.mensaje), version: i + 1 };
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean),
       itinerarios: (itinerarios.get(e.id) || []).map(i => ({
         fecha: i.fecha,
         nombreArchivo: i.nombre,
+        idArchivo: i.idArchivo,
         urlImagen: i.clave_almacenamiento?.startsWith("/imagenes/eventos/")
           ? i.clave_almacenamiento
           : `/api/archivos/${i.idArchivo}${sufijoArchivo}`,
@@ -219,6 +225,7 @@ export async function leerEventos(usuario: any = null, eventoEnlace?: string) {
           ? "borrador"
           : "publicado",
       fechas,
+      idArchivoCartel: e.idArchivo || undefined,
       urlImagen: e.claveArchivo
         ? e.claveArchivo.startsWith("/imagenes/eventos/") ||
           /^https?:\/\//.test(e.claveArchivo)

@@ -75,13 +75,13 @@ routerArchivos.get(
     res.set("Cache-Control", "private, no-store");
     if (!token || token.length > 256) fallo("Archivo no disponible.", 404);
     const { rows: [archivo] } = await pool.query(
-      `SELECT a.nombre, m.nombre mime, b.contenido
+      `SELECT a.nombre, a.clave_almacenamiento, m.nombre mime, b.contenido
        FROM ticket_trade."Evento" e
        JOIN ticket_trade."EstadoEvento" ee USING (id_estado_evento)
        JOIN ticket_trade."VisibilidadEvento" v USING (id_visibilidad_evento)
        JOIN ticket_trade."Archivo" a ON a.id_archivo = $2
        JOIN ticket_trade."TipoMime" m USING (id_tipo_mime)
-       JOIN infra.archivo_contenido b ON b.id_archivo = a.id_archivo
+       LEFT JOIN infra.archivo_contenido b ON b.id_archivo = a.id_archivo
        WHERE e.id_evento = $1 AND ee.nombre = 'Publicado' AND v.nombre = 'Privado'
          AND e.token_enlace_privado = $3
          AND m.nombre IN ('image/jpeg', 'image/png')
@@ -96,6 +96,10 @@ routerArchivos.get(
       [evento, id, token],
     );
     if (!archivo) fallo("Archivo no disponible.", 404);
+    if (!archivo.contenido && archivo.clave_almacenamiento?.startsWith("/imagenes/eventos/")) {
+      return res.redirect(302, archivo.clave_almacenamiento);
+    }
+    if (!archivo.contenido) fallo("Archivo no disponible.", 404);
     enviarArchivo(res, archivo);
   }),
 );
@@ -154,6 +158,15 @@ routerArchivos.get(
           `SELECT 1 FROM ticket_trade."DocumentoVerificacion" d JOIN ticket_trade."SolicitudVerificacion" s USING(id_solicitud_verificacion) WHERE d.id_archivo=$1 AND s.id_cuenta=$2
            UNION
            SELECT 1 FROM ticket_trade."Evento" e WHERE (e.id_archivo_cartel=$1 OR EXISTS(SELECT 1 FROM ticket_trade."ItinerarioDia" i WHERE i.id_evento=e.id_evento AND i.id_archivo=$1)) AND e.id_cuenta_organizadora=$2
+           UNION
+           SELECT 1 FROM ticket_trade."Evento" e
+           JOIN ticket_trade."EstadoEvento" ee USING(id_estado_evento)
+           WHERE ee.nombre='Publicado'
+             AND (e.id_archivo_cartel=$1 OR EXISTS(SELECT 1 FROM ticket_trade."ItinerarioDia" i WHERE i.id_evento=e.id_evento AND i.id_archivo=$1))
+             AND (
+               EXISTS(SELECT 1 FROM ticket_trade."StaffEvento" se WHERE se.id_evento=e.id_evento AND se.id_cuenta=$2)
+               OR EXISTS(SELECT 1 FROM ticket_trade."BoletoEvento" be JOIN ticket_trade."Reservacion" r USING(id_boleto_evento) JOIN ticket_trade."EstadoReservacion" er USING(id_estado_reservacion) WHERE be.id_evento=e.id_evento AND be.id_cuenta=$2 AND er.nombre='Confirmada')
+             )
            UNION
            SELECT 1 FROM infra.archivo_contenido ac WHERE ac.id_archivo=$1 AND ac.id_cuenta_propietaria=$2`,
           [id, u.id],

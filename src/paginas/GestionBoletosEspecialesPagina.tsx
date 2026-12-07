@@ -2,6 +2,8 @@ import { AvisoResultado } from "../componentes/ui/AvisoResultado";
 import { BotonRegresar } from "../componentes/ui/BotonRegresar";
 import { volverA, volverASeccion } from '../dominio/navegacion';
 import { etiquetaActividad, impedimentoApertura, puedeAdministrarTaquilla } from '../dominio/taquilla';
+import { modalidadActividad } from '../dominio/actividades';
+import { inicioEnMexico } from '../dominio/solicitudes';
 import React, { useMemo, useState } from 'react';
 import {
   Ban,
@@ -135,7 +137,16 @@ export const GestionBoletosEspecialesPagina: React.FC<PropiedadesGestionBoletosE
   const totalActivos = boletosEspeciales.filter((boleto) => boleto.estado === 'valido').length;
   const totalUtilizados = boletosEspeciales.filter((boleto) => boleto.estado === 'utilizado').length;
   const totalInvalidados = boletosEspeciales.filter((boleto) => boleto.estado === 'cancelado').length;
-  const actividadesEmision = evento.fechas.filter(a => !impedimentoApertura(evento, a, listaBloqueos) && a.estadoInscripciones !== 'cerradas');
+  const actividadesEmision = evento.fechas.filter((a) => {
+    if (impedimentoApertura(evento, a, listaBloqueos) || a.estadoInscripciones === 'cerradas') {
+      return false;
+    }
+    if (!apiActiva) return true;
+    return (
+      modalidadActividad(a, evento.modalidadAsistencia) === 'controlado' &&
+      inicioEnMexico(a.fecha, a.horaInicio) - Date.now() >= 60 * 60 * 1000
+    );
+  });
   const descripcionActividad = (boleto: BoletoDigital) => {
     const indice = evento.fechas.findIndex(a => a.id === boleto.idFechaEvento);
     return indice >= 0 ? etiquetaActividad(evento.fechas[indice], listaRecintos, indice) : `${boleto.fechaEvento} · ${boleto.horaEvento} · ${boleto.nombreRecinto}`;

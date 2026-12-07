@@ -15,7 +15,7 @@ function esLecturaPrecalentamiento(req: IncomingMessage) {
   if (req.method !== "GET" || typeof req.url !== "string") return false;
   return (
     /^\/api\/taquilla\/actividades\/[1-9]\d*\/disponibilidad(?:$|\?)/.test(req.url) ||
-    /^\/api\/auth\/(?:yo|periodos)(?:$|\?)/.test(req.url) ||
+    /^\/api\/auth\/(?:yo|sesion|periodos)(?:$|\?)/.test(req.url) ||
     /^\/api\/estado(?:$|\?|\/)/.test(req.url)
   );
 }
@@ -85,14 +85,7 @@ export default function handler(req: IncomingMessage, res: ServerResponse) {
               );
               return;
             }
-            if (ctx.precalentarSmtp || esLecturaPrecalentamiento(req)) {
-              resolver(precalentarTransporteCorreo().then(() => {}, () => {}));
-              return;
-            }
-            if (
-              req.method !== "GET" &&
-              Date.now() - ultimoBarridoMs >= INTERVALO_BARRIDO_MS
-            ) {
+            if (Date.now() - ultimoBarridoMs >= INTERVALO_BARRIDO_MS) {
               ultimoBarridoMs = Date.now();
               resolver(
                 procesarCorreos(5).then(
@@ -104,6 +97,10 @@ export default function handler(req: IncomingMessage, res: ServerResponse) {
                   },
                 ),
               );
+              return;
+            }
+            if (ctx.precalentarSmtp || esLecturaPrecalentamiento(req)) {
+              resolver(precalentarTransporteCorreo().then(() => {}, () => {}));
               return;
             }
             resolver();

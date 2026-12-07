@@ -40,7 +40,7 @@ routerIntenciones.post("/actividades/:id/intencion", exigirSesion, ruta(async (r
   await conTransaccion(async c => {
     await preparar(c);
     const { rows: [actividad] } = await c.query(`
-      SELECT a.id_evento::text evento, v.nombre visibilidad, e.token_enlace_privado token
+      SELECT a.id_evento::text evento, e.id_cuenta_organizadora::text organizador, v.nombre visibilidad, e.token_enlace_privado token
       FROM ticket_trade."Actividad" a JOIN ticket_trade."Evento" e USING (id_evento)
       JOIN ticket_trade."VisibilidadEvento" v USING (id_visibilidad_evento)
       JOIN ticket_trade."EstadoEvento" ee USING (id_estado_evento)
@@ -50,7 +50,14 @@ routerIntenciones.post("/actividades/:id/intencion", exigirSesion, ruta(async (r
         AND t.nombre='Entrada libre'
         AND (a.fecha+a.hora_fin) AT TIME ZONE 'America/Mexico_City' > clock_timestamp()
         AND ${SQL_BLOQUEO_ACTIVIDAD} IS NULL`, [id]);
+    const accesoPrivadoCuenta =
+      actividad &&
+      (actividad.organizador === cuenta.id ||
+        cuenta.roles.includes("admin") ||
+        cuenta.roles.includes("subdireccion") ||
+        Boolean(cuenta.eventosAsignadosStaff?.includes(actividad.evento)));
     if (!actividad || (actividad.visibilidad !== "Público" &&
+        !accesoPrivadoCuenta &&
         !tokenPrivadoValido(req.get("X-TicketTrade-Enlace"), actividad.token)))
       fallo("No puedes registrar intención para esta actividad.", 404);
     await comprobarPublicoPermitido(c, actividad.evento, cuenta);

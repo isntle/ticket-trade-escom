@@ -37,15 +37,17 @@ export async function consumirToken(
   token: unknown,
   proposito: string,
 ) {
-  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))
-    fallo("Código inválido, vencido o utilizado.");
+  const limpio = typeof token === "string" ? token.trim().toLowerCase() : "";
+  if (!/^[a-f0-9]{64}$/.test(limpio))
+    fallo("Enlace inválido, vencido o ya utilizado. Solicita un nuevo enlace abajo.");
   const r = await c.query(
     `UPDATE ticket_trade."TokenCuenta" SET utilizado_en=CURRENT_TIMESTAMP
     WHERE token_hash=$1 AND utilizado_en IS NULL AND vence_en>CURRENT_TIMESTAMP
     AND id_proposito_token_cuenta=(SELECT id_proposito_token_cuenta FROM ticket_trade."PropositoTokenCuenta" WHERE nombre=$2)
     RETURNING id_cuenta::text id,correo_destino correo`,
-    [huella(token), proposito],
+    [huella(limpio), proposito],
   );
-  if (!r.rowCount) fallo("Código inválido, vencido o utilizado.");
+  if (!r.rowCount)
+    fallo("Enlace inválido, vencido o ya utilizado. Solicita un nuevo enlace abajo.");
   return r.rows[0] as { id: string; correo: string };
 }
