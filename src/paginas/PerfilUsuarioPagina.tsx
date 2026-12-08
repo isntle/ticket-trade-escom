@@ -55,7 +55,7 @@ export function PerfilUsuarioPagina({
   return (
     <section className="perfil-cuidado mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
       <BotonRegresar destino="Volver a la cartelera" alVolver={() => navigate(volverASeccion("/eventos"))} />
-      {apiActiva && <InvitacionesStaff/>}
+      {apiActiva && <InvitacionesStaff navigate={navigate}/>}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div><p className="mb-1 text-sm font-semibold text-[#7a132b]">Tu cuenta en Ticket Trade</p><h1 className="text-3xl font-black tracking-tight">Mi perfil</h1></div>
         <button

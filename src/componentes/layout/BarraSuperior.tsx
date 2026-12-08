@@ -119,6 +119,21 @@ export const BarraSuperior: React.FC<{
     setMenuAbierto(false);
     setMovilAbierto(false);
     setPanelNotificaciones(false);
+    const destino = ruta.split("?")[0];
+    if (
+      (destino === "/staff" || (destino.startsWith("/staff/") && destino !== "/staff/historial")) &&
+      !["staff", "organizador", "admin"].includes(rolActivo) &&
+      usuarioActual?.roles.includes("staff")
+    ) {
+      cambiarRolActivo("staff");
+    } else if (
+      destino.startsWith("/organizador") &&
+      !destino.startsWith("/organizador/solicitudes") &&
+      !["organizador", "subdireccion", "admin"].includes(rolActivo) &&
+      usuarioActual?.roles.includes("organizador")
+    ) {
+      cambiarRolActivo("organizador");
+    }
     navegarA(ruta);
   };
   const elegirRol = (rol: RolUsuario) => {
@@ -193,7 +208,11 @@ export const BarraSuperior: React.FC<{
                 <button
                   ref={botonNotificaciones}
                   type="button"
-                  onClick={() => setPanelNotificaciones(!panelNotificaciones)}
+                  onClick={() => {
+                    const abrir = !panelNotificaciones;
+                    setPanelNotificaciones(abrir);
+                    if (abrir) window.dispatchEvent(new Event("tt:datos-remotos"));
+                  }}
                   aria-label={
                     noLeidas
                       ? `Notificaciones, ${noLeidas} sin leer`

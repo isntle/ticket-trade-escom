@@ -115,7 +115,9 @@ export function GestionIdentidadPagina({
   const [hasta, setHasta] = useState("");
   const [relacionadas, setRelacionadas] = useState("");
   const [accion, setAccion] = useState<"aplicar" | "levantar">("aplicar");
-  const [eventoId, setEventoId] = useState("");
+  const [eventoId, setEventoId] = useState(
+    () => (vista === "staff" ? new URLSearchParams(window.location.search).get("evento") || "" : ""),
+  );
   const [buscarEventoStaff, setBuscarEventoStaff] = useState("");
   const [filtro, setFiltro] = useState("");
   const [apartado, setApartado] = useState<"pendientes" | "historial">("pendientes");

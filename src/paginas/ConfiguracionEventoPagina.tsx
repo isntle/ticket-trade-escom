@@ -676,7 +676,7 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
               {puedeGestionar && (
                 <button
                   type="button"
-                  onClick={() => navigate("/organizador/staff")}
+                  onClick={() => navigate(`/organizador/staff?evento=${encodeURIComponent(evento.id)}`)}
                   className="px-4 py-2.5 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-200 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
                 >
                   Asignar Staff

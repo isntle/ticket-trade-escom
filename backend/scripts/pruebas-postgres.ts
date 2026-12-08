@@ -65,6 +65,7 @@ try {
         "tests/api-notificaciones-postgres.test.ts",
         "tests/api-cierres-postgres.test.ts",
         "tests/api-evaluacion-postgres.test.ts",
+        "tests/api-flujos-pitch-postgres.test.ts",
       ],
       { env, stdio: "inherit", windowsHide: true },
     );
