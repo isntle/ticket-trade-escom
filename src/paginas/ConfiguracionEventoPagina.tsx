@@ -4,6 +4,7 @@ import {apiActiva} from "../servicios/modoDatos";
 import { transporteApi } from '../servicios/http';
 import {NuevaActividadEvento} from "../componentes/eventos/NuevaActividadEvento";
 import { CambioRecintoActividad } from "../componentes/recintos/CambioRecintoActividad";
+import { ReprogramarActividadHorario } from "../componentes/recintos/ReprogramarActividadHorario";
 import { trasladarPrograma } from "../dominio/cambiosEvento";
 import { EditorItinerarios } from '../componentes/eventos/EditorItinerarios';
 import { validarItinerarios, nombreActividad } from '../dominio/actividades';
@@ -755,18 +756,17 @@ export const ConfiguracionEventoPagina: React.FC<PropiedadesConfiguracionEvento>
                       </div>
                     </div>
 
-                    {!fecha.cancelada && puedeGestionar && <details className="rounded-xl border border-neutral-200 bg-white p-3">
-                      <summary className="cursor-pointer font-semibold text-neutral-800">Cambiar fecha u horario</summary>
-                      <form data-interfaz={casoDocumentado !== 'CU-OR-19' ? 'UI.21' : undefined} tabIndex={-1} onSubmit={(e) => guardarCambioFecha(e, fecha.id)} className="grid min-w-0 w-full gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-2">
-                      <label className="text-sm font-semibold text-neutral-600">Fecha<input name="fecha" type="date" defaultValue={fecha.fecha} className="mt-1 min-w-0 w-full rounded-lg border border-neutral-200 bg-white p-3 text-sm" /></label>
-                      <label className="text-sm font-semibold text-neutral-600">Inicio<input name="horaInicio" type="time" defaultValue={fecha.horaInicio} className="mt-1 min-w-0 w-full rounded-lg border border-neutral-200 bg-white p-3 text-sm" /></label>
-                      <label className="text-sm font-semibold text-neutral-600">Fin<input name="horaFin" type="time" defaultValue={fecha.horaFin} className="mt-1 min-w-0 w-full rounded-lg border border-neutral-200 bg-white p-3 text-sm" /></label>
-                      <input type="hidden" name="idRecinto" value={fecha.idRecinto} />
-                      <label className="text-sm font-semibold text-neutral-600 sm:col-span-2">Motivo del cambio<input name="motivoCambio" required className="mt-1 min-w-0 w-full rounded-lg border border-neutral-200 bg-white p-3 text-sm" /></label>
-                      {rolActivo === 'subdireccion' && <label className="text-sm font-semibold text-neutral-600 sm:col-span-2">Justificación de excepción de anticipación (solo cambios urgentes)<input name="motivoExcepcion" className="mt-1 min-w-0 w-full rounded-lg border border-neutral-200 bg-white p-3 text-sm" /></label>}
-                      <button type="submit" className="w-fit rounded-lg bg-[#7a132b] px-3 py-2 text-sm font-bold text-white">Revisar horario</button>
-                      </form>
-                    </details>}
+                    {!fecha.cancelada && puedeGestionar && (
+                      <ReprogramarActividadHorario
+                        fecha={fecha}
+                        indice={i}
+                        otrasFechas={evento.fechas}
+                        nombreRecinto={nombreRecinto}
+                        rolActivo={rolActivo}
+                        dataInterfaz={casoDocumentado !== 'CU-OR-19' ? 'UI.21' : undefined}
+                        onSubmit={guardarCambioFecha}
+                      />
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2">
                     {!fecha.cancelada && puedeGestionar && <button type="button"

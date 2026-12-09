@@ -1,7 +1,7 @@
 import { AvisoResultado } from "../ui/AvisoResultado";
 import { textoParaUsuario } from '../../utilidades/textoParaUsuario.js';
 import React from "react";
-import { ArrowRight, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowRight, Building2, Check, CheckCircle2, DoorOpen, Landmark, MapPin, Monitor, ShieldCheck, Users } from "lucide-react";
 import { VentanaModal } from "../ui/VentanaModal";
 import { useAutenticacion } from "../../contextos/AutenticacionContexto";
 import { useDisponibilidadRecintos } from "../../contextos/useDisponibilidadRecintos";
@@ -160,37 +160,75 @@ export function CambioRecintoActividad({
               });
             }}
           >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-semibold">
-                Recinto de destino
-                <select
-                  required
-                  className={campo}
-                  value={idRecinto}
-                  onChange={(e) => {
-                    setRecinto(e.target.value);
-                    setAforo(
-                      Math.min(
-                        aforoActual,
-                        listaRecintos.find((r) => r.id === e.target.value)
-                          ?.capacidad || aforoActual,
-                      ),
-                    );
-                  }}
-                >
-                  <option value="">Selecciona un recinto</option>
-                  {listaRecintos
-                    .filter(
-                      (r) => r.activo !== false && r.id !== actividad.idRecinto,
-                    )
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.nombre} · capacidad {r.capacidad}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label className="text-sm font-semibold">
+            <div className="space-y-4">
+              <div>
+                <p className="text-sm font-semibold text-neutral-800">Recinto de destino</p>
+                <div className="mt-2 grid gap-4 lg:grid-cols-[1fr_1fr]">
+                  <div className="space-y-2">
+                    {listaRecintos
+                      .filter(
+                        (r) => r.activo !== false && r.id !== actividad.idRecinto,
+                      )
+                      .map((r) => {
+                        const Icono = r.tipo === "auditorio" ? Landmark : r.tipo === "laboratorio" ? Monitor : r.tipo === "sala" ? DoorOpen : Building2;
+                        const elegido = idRecinto === r.id;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            aria-pressed={elegido}
+                            onClick={() => {
+                              setRecinto(r.id);
+                              setAforo(Math.min(aforoActual, r.capacidad || aforoActual));
+                            }}
+                            className={`flex w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                              elegido
+                                ? "border-[#7a132b] bg-[#7a132b]/5"
+                                : "border-neutral-200 bg-white hover:bg-neutral-50"
+                            }`}
+                          >
+                            <Icono className="h-5 w-5 shrink-0 text-[#7a132b]" aria-hidden="true" />
+                            <span className="flex-1">
+                              <strong className="block text-sm text-neutral-900">{r.nombre}</strong>
+                              <span className="mt-0.5 block text-xs text-neutral-500">Hasta {r.capacidad} personas</span>
+                            </span>
+                            {elegido && <CheckCircle2 size={18} className="shrink-0 text-[#7a132b]" />}
+                          </button>
+                        );
+                      })}
+                  </div>
+                  <aside className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm">
+                    {(() => {
+                      const recintoElegido = listaRecintos.find((r) => r.id === idRecinto);
+                      if (!recintoElegido) {
+                        return <p className="text-neutral-600">Selecciona un recinto para consultar su capacidad, ubicación y disponibilidad del día.</p>;
+                      }
+                      return (
+                        <>
+                          <h4 className="font-bold text-neutral-900">{recintoElegido.nombre}</h4>
+                          <p className="mt-1.5 text-neutral-600">{recintoElegido.descripcion}</p>
+                          <p className="mt-3 flex items-center gap-2 font-medium text-neutral-800">
+                            <Users size={16} className="text-[#7a132b]" aria-hidden="true" />
+                            {recintoElegido.capacidad} personas
+                          </p>
+                          <p className="mt-1.5 text-neutral-600">{recintoElegido.ubicacion}</p>
+                          {recintoElegido.equipamiento.length > 0 && (
+                            <ul className="mt-3 space-y-1.5 text-neutral-600">
+                              {recintoElegido.equipamiento.map((eq) => (
+                                <li key={eq} className="flex gap-2">
+                                  <Check size={16} className="shrink-0 text-[#7a132b]" aria-hidden="true" />
+                                  {eq}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </aside>
+                </div>
+              </div>
+              <label className="block max-w-xs text-sm font-semibold">
                 Aforo propuesto
                 <input
                   required
@@ -234,7 +272,7 @@ export function CambioRecintoActividad({
             <div className="flex flex-wrap gap-3">
               <button
                 className="rounded-xl bg-[#7a132b] px-4 py-3 text-sm font-bold text-white disabled:opacity-40"
-                disabled={guardando || Boolean(idRecinto && !revisionAgenda.disponible)}
+                disabled={guardando || !idRecinto || Boolean(idRecinto && !revisionAgenda.disponible)}
                 aria-busy={guardando}
                 type="submit"
               >

@@ -8,12 +8,13 @@ import { EstadoConsultaAgenda } from './EstadoConsultaAgenda';
 
 const minutos = (hora:string) => Number(hora.slice(0,2))*60 + Number(hora.slice(3));
 const hora = (valor:number) => `${String(Math.floor(valor/60)).padStart(2,'0')}:${String(valor%60).padStart(2,'0')}`;
-export function AgendaHorarioRecinto({ actividad, otras, alElegir }: {
+export function AgendaHorarioRecinto({ actividad, otras, alElegir, idActividadExcluir }: {
   actividad: ElementoFechaSolicitada; otras: ElementoFechaSolicitada[];
   alElegir: (inicio:string,fin:string) => void;
+  idActividadExcluir?: string;
 }) {
   const { obtenerOcupacionesRecinto, verificarDisponibilidadRecinto, listaRecintos } = useDatos();
-  const consulta = useDisponibilidadRecintos(actividad.fecha);
+  const consulta = useDisponibilidadRecintos(actividad.fecha, idActividadExcluir);
   const [arrastre, setArrastre] = useState<{ ancla: number; actual: number } | null>(null);
   const arrastreRef = useRef<{ ancla: number; actual: number } | null>(null);
   const ignorarClickRef = useRef(false);
@@ -38,15 +39,20 @@ export function AgendaHorarioRecinto({ actividad, otras, alElegir }: {
       window.removeEventListener('pointercancel', soltar);
     };
   }, []);
+  const ocupacionesBase = idActividadExcluir && consulta.remota
+    ? consulta.agenda?.recintos.find(r => r.id === actividad.idRecinto)?.ocupaciones || []
+    : obtenerOcupacionesRecinto(actividad.idRecinto, actividad.fecha).filter(
+        o => !idActividadExcluir || (o.id !== idActividadExcluir && o.id !== `actividad-${idActividadExcluir}`),
+      );
   const ocupaciones = [
-    ...obtenerOcupacionesRecinto(actividad.idRecinto, actividad.fecha),
+    ...ocupacionesBase,
     ...otras.filter(a=>a.id!==actividad.id && a.fecha===actividad.fecha && mismoRecinto(listaRecintos,a.idRecinto,actividad.idRecinto))
       .map(a=>({horaInicio:a.horaInicio,horaFin:a.horaFin,titulo:nombreActividad(a),tipo:'evento' as const})),
   ];
   const propias = otras.filter(a=>a.id!==actividad.id && a.fecha===actividad.fecha && mismoRecinto(listaRecintos,a.idRecinto,actividad.idRecinto));
   const libreHasta = (inicio: number, fin: number) => consulta.estado === 'listo' &&
     !propias.some(a=>inicio<minutos(a.horaFin)+consulta.margen && fin>minutos(a.horaInicio)-consulta.margen) &&
-    verificarDisponibilidadRecinto(actividad.idRecinto,actividad.fecha,hora(inicio),hora(fin)).disponible;
+    verificarDisponibilidadRecinto(actividad.idRecinto,actividad.fecha,hora(inicio),hora(fin),idActividadExcluir).disponible;
   const rangoArrastre = arrastre
     ? `${hora(Math.min(arrastre.ancla, arrastre.actual))}–${hora(Math.max(arrastre.ancla, arrastre.actual) + 30)}`
     : null;
